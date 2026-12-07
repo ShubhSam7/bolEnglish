@@ -26,7 +26,7 @@ from typing import Literal
 import yt_dlp
 from google import genai
 from google.genai import errors, types
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from fetch_subs import list_videos, read_sources
 
@@ -48,14 +48,21 @@ mistakes, so accuracy to what was actually said matters more than readability:
 - Write [inaudible] for unclear words; do not guess.
 - Ignore background music and on-screen text that is not spoken.
 
-Split into turns. For each turn give the start time as mm:ss of the ORIGINAL video and the \
-speaker role: "learner" (the person practising English), "tutor" (tutor, interviewer, \
-examiner, host) or "other"."""
+Split into turns. For each turn give:
+- start: mm:ss of the ORIGINAL video
+- speaker: the role - "learner" (a person practising English or being interviewed), \
+"tutor" (tutor, interviewer, examiner, host) or "other"
+- speaker_id: a stable id per distinct PERSON, numbered by first appearance: learner_1, \
+learner_2, tutor_1, ... Group interviews have several learners - give each their own id \
+and keep it for all their turns. Never use real names as ids.
+{known}
+If the recording starts or ends mid-sentence, begin or end that turn with "…"."""
 
 
 class Turn(BaseModel):
     start: str
     speaker: Literal["learner", "tutor", "other"]
+    speaker_id: str = Field(description="learner_1, learner_2, tutor_1, ... stable per person")
     text: str
 
 
@@ -84,6 +91,17 @@ def mmss(secs: int) -> str:
     return f"{secs // 60:02d}:{secs % 60:02d}"
 
 
+def _known(turns: list[dict]) -> str:
+    """Tell Gemini who already spoke in earlier 10-min pieces, so ids stay consistent."""
+    if not turns:
+        return ""
+    last = {}
+    for t in turns:
+        last[t["speaker_id"]] = t["text"][:80]
+    lines = "\n".join(f'  {sid}: last said "{txt}"' for sid, txt in last.items())
+    return f"Speakers already identified earlier in this video (reuse these ids for the same people):\n{lines}"
+
+
 def transcribe(client: genai.Client, url: str, duration: int, max_secs: int | None) -> list[dict]:
     end_all = min(duration, max_secs) if max_secs else duration
     turns: list[dict] = []
@@ -97,7 +115,7 @@ def transcribe(client: genai.Client, url: str, duration: int, max_secs: int | No
                     file_data=types.FileData(file_uri=url),
                     video_metadata=types.VideoMetadata(start_offset=f"{start}s", end_offset=f"{end}s", fps=0.1),
                 ),
-                types.Part(text=PROMPT.format(start=mmss(start), end=mmss(end))),
+                types.Part(text=PROMPT.format(start=mmss(start), end=mmss(end), known=_known(turns))),
             ]),
             config=types.GenerateContentConfig(
                 response_mime_type="application/json",
@@ -157,7 +175,8 @@ def main() -> None:
                 f.write(json.dumps(meta, ensure_ascii=False) + "\n")
             known[vid] = meta
         n_learner = sum(t["speaker"] == "learner" for t in turns)
-        print(f"  ✓ {len(turns)} turns ({n_learner} learner)")
+        learners = sorted({t["speaker_id"] for t in turns if t["speaker"] == "learner"})
+        print(f"  ✓ {len(turns)} turns ({n_learner} learner turns from {len(learners)} learner(s): {', '.join(learners)})")
 
 
 if __name__ == "__main__":

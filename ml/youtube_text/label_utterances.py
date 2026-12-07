@@ -48,12 +48,15 @@ possible) and list each mistake.
 a learner error (nonsense words, a homophone that makes no sense), set \
 caption_noise_suspected=true and do NOT list it as a learner mistake.
 5. If the window has no learner speech (intro, music, tutor monologue), return an \
-empty list."""
+empty list.
+6. Privacy: replace people's personal names in verbatim and corrected with [NAME] \
+(keep places, companies, colleges)."""
 
 GEMINI_NOTE = """
 
-This transcript was made by a speech model and already has speaker roles \
-(LEARNER / TUTOR). Trust them unless clearly swapped. Treat obvious mis-transcriptions \
+This transcript was made by a speech model and already has speaker ids \
+(LEARNER_1, LEARNER_2, TUTOR_1, ...). Trust them unless clearly swapped, and copy the \
+learner's id into speaker_id. Never merge two learners' turns into one utterance. Treat obvious mis-transcriptions \
 the same way as caption errors (caption_noise_suspected)."""
 
 
@@ -67,6 +70,7 @@ class Mistake(BaseModel):
 
 class Utterance(BaseModel):
     timestamp: str = Field(description="mm:ss of the caption line the utterance starts on")
+    speaker_id: str = Field(description="learner id from the transcript, e.g. learner_2; 'learner_1' if there are no ids")
     tutor_prompt: str = Field(description="What the tutor/interviewer said just before, if visible, else empty")
     verbatim: str
     corrected: str
@@ -105,7 +109,8 @@ def gemini_windows(video: dict, max_words: int = 350) -> list[dict]:
     turns = json.loads(path.read_text(encoding="utf-8"))["turns"]
     windows, cur, words = [], [], 0
     for t in turns:
-        cur.append(f"[{t['start']}] {t['speaker'].upper()}: {t['text']}")
+        sid = t.get("speaker_id") or t["speaker"]   # older files have no speaker_id
+        cur.append(f"[{t['start']}] {sid.upper()}: {t['text']}")
         words += len(t["text"].split())
         if words >= max_words:
             windows.append({"text": "\n".join(cur)}); cur, words = [], 0
@@ -169,6 +174,8 @@ def main() -> None:
             for u in window.learner_utterances:
                 row = {"video_id": v["video_id"], "url": v["url"], "category": v["category"],
                        "transcript_source": args.source,
+                       # globally unique speaker: use it to split train/test BY SPEAKER
+                       "speaker_key": f"{v['video_id']}:{u.speaker_id}",
                        "tier": v["tier"], "license": v["license"], **u.model_dump()}
                 outs[v["tier"]].write(json.dumps(row, ensure_ascii=False) + "\n")
                 n_utt += 1
