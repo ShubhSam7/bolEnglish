@@ -8,7 +8,7 @@ what, so it's the better choice for a small, high-quality sample set.
     python ml/youtube_text/gemini_transcribe.py --max-minutes 10 URL # only the first 10 minutes
 
 Output: data/gemini/<video_id>.json, and a row in data/videos.jsonl (with license tier).
-Then: python ml/youtube_text/label_with_claude.py --source gemini
+Then: python ml/youtube_text/label_utterances.py --source gemini
 
 Notes
 - Only PUBLIC videos work. Long videos are processed in 10-minute pieces.

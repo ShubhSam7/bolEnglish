@@ -10,12 +10,11 @@ import time
 import uuid
 from pathlib import Path
 
-import anthropic
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import asr, tutor
+from . import asr, llm, tutor
 
 app = FastAPI(title="BolEnglish")
 
@@ -76,16 +75,8 @@ def _tutor_turn(user_text: str, session_id: str | None, scenario: str) -> dict:
     t0 = time.perf_counter()
     try:
         fb = tutor.get_feedback(history, user_text, scenario)
-    except anthropic.AuthenticationError:
-        raise HTTPException(500, "No valid Anthropic credentials - set ANTHROPIC_API_KEY in .env")
-    except anthropic.RateLimitError:
-        raise HTTPException(429, "Rate limited by the LLM API - wait a moment and retry.")
-    except anthropic.APIStatusError as e:
-        raise HTTPException(502, f"LLM API error {e.status_code}: {e.message}")
-    except anthropic.APIConnectionError:
-        raise HTTPException(502, "Couldn't reach the LLM API - check your internet connection.")
-    except RuntimeError as e:
-        raise HTTPException(502, str(e))
+    except llm.LLMError as e:
+        raise HTTPException(e.status, str(e))
     llm_ms = round((time.perf_counter() - t0) * 1000)
 
     # Keep history as plain text so it stays model-agnostic (easy to swap in your own model).

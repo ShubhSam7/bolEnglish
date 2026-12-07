@@ -5,24 +5,24 @@ a minimal correction, and the mistake types. It comes from practice calls and mo
 interviews on YouTube. Only captions are downloaded, never audio.
 
 ```bash
-pip install yt-dlp anthropic pydantic
+pip install yt-dlp google-genai pydantic   # uses the LLM key from .env (Gemini or Claude)
 python ml/youtube_text/fetch_subs.py --limit 3            # 1. captions + metadata (run on your laptop)
-python ml/youtube_text/label_with_claude.py --dry-run     # 2a. check windows + cost estimate
-python ml/youtube_text/label_with_claude.py --max-videos 5   # 2b. small paid test, then read the output!
-python ml/youtube_text/label_with_claude.py               # 2c. full run (resumable)
+python ml/youtube_text/label_utterances.py --dry-run     # 2a. check how many requests it will make
+python ml/youtube_text/label_utterances.py --max-videos 5   # 2b. small test, then read the output!
+python ml/youtube_text/label_utterances.py               # 2c. full run (resumable)
 ```
 
 ## Option B: Gemini transcripts (better speaker labels, best for a small sample set)
 
 Gemini watches the video and writes a word-for-word transcript labelled LEARNER / TUTOR.
-Claude then labels the learner's mistakes the same way as above.
+The LLM then labels the learner's mistakes the same way as above.
 
 ```bash
 pip install google-genai yt-dlp
 export GEMINI_API_KEY=...        # Google AI Studio
 python ml/youtube_text/gemini_transcribe.py --max-minutes 10 URL1 URL2 ...   # or --from-sources 2
-python ml/youtube_text/label_with_claude.py --source gemini --dry-run
-python ml/youtube_text/label_with_claude.py --source gemini
+python ml/youtube_text/label_utterances.py --source gemini --dry-run
+python ml/youtube_text/label_utterances.py --source gemini
 ```
 Set `GEMINI_MODEL` to Google's current Flash model if the default has been retired.
 

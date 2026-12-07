@@ -1,15 +1,16 @@
-"""Step 2: turn caption text into a labelled learner-English dataset with Claude.
+"""Step 2: turn caption text into a labelled learner-English dataset with an LLM
+(Gemini or Claude - whichever key is in .env, see backend/app/llm.py).
 
-For each ~350-word window of a video's captions, Claude:
+For each ~350-word window of a video's captions, the LLM:
   - keeps only the LEARNER's speech (drops tutor / interviewer turns),
   - splits it into utterances,
   - marks real grammar mistakes, gives a corrected version + error types,
   - flags text that is probably a caption mis-hearing rather than a learner mistake.
 
-    python ml/youtube_text/label_with_claude.py --dry-run          # count windows + cost estimate, no API calls
-    python ml/youtube_text/label_with_claude.py --max-videos 5      # small paid test run
-    python ml/youtube_text/label_with_claude.py                     # everything (resumable)
-    python ml/youtube_text/label_with_claude.py --source gemini     # use Gemini transcripts instead
+    python ml/youtube_text/label_utterances.py --dry-run          # count windows + cost estimate, no API calls
+    python ml/youtube_text/label_utterances.py --max-videos 5      # small test run
+    python ml/youtube_text/label_utterances.py                     # everything (resumable)
+    python ml/youtube_text/label_utterances.py --source gemini     # use Gemini transcripts instead
 
 Output (one JSON object per learner utterance):
   data/tierA_learner_utterances.jsonl          Creative Commons sources: OK for training
@@ -17,23 +18,18 @@ Output (one JSON object per learner utterance):
 """
 import argparse
 import json
-import os
 import sys
 from pathlib import Path
 from typing import Literal
 
-import anthropic
 from pydantic import BaseModel, Field
 
 from vtt_clean import chunk, parse_vtt
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[1]))
+from backend.app import llm  # noqa: E402
 DATA = HERE / "data"
-MODEL = os.getenv("LABEL_MODEL", "claude-opus-5-5")
-PRICES = {  # USD per 1M tokens (input, output), for the --dry-run estimate only
-    "claude-opus-5-5": (4.0, 20.0), "claude-sonnet-5-5": (2.0, 10.0), "claude-haiku-5-5": (0.10, 0.50),
-}
-
 SYSTEM = """You are building a dataset of real spoken English from Indian learners whose \
 first language is usually Hindi. You get YouTube auto-captions (no speaker labels, \
 little punctuation, possible mis-hearings) of a {category} recording: a tutor, \
@@ -146,39 +142,31 @@ def main() -> None:
         words = sum(len(c["text"].split()) for _, _, c in jobs)
         in_tok = len(jobs) * 700 + words * 1.6     # system prompt + caption text
         out_tok = words * 3.0                      # verbatim + corrected + labels
-        pin, pout = PRICES.get(MODEL, (0, 0))
-        print(f"{len(videos)} videos, {len(jobs)} windows to label, ~{words:,} caption words")
-        print(f"Rough cost with {MODEL}: ${(in_tok * pin + out_tok * pout) / 1e6:,.2f} "
-              f"(set LABEL_MODEL to change model)")
+        print(f"{len(videos)} videos, {len(jobs)} windows to label (= LLM requests), ~{words:,} words")
+        print(f"About {in_tok / 1e3:,.0f}k input + {out_tok / 1e3:,.0f}k output tokens. "
+              f"Gemini free tier: mind the requests-per-day limit.")
         for key, v, c in jobs[:1]:
             print(f"\n--- sample window {key} [{v['category']}, tier {v['tier']}] ---\n{c['text'][:1500]}")
         return
 
-    client = anthropic.Anthropic()
     outs = {"A": (DATA / "tierA_learner_utterances.jsonl").open("a", encoding="utf-8"),
             "B": (DATA / "PRIVATE_tierB_learner_utterances.jsonl").open("a", encoding="utf-8")}
     n_utt = 0
     with done_path.open("a") as done_f:
         for k, (key, v, c) in enumerate(jobs, 1):
             try:
-                resp = client.messages.parse(
-                    model=MODEL, max_tokens=16000,
+                window = llm.structured(
                     system=SYSTEM.format(category=v["category"].replace("_", " "))
                     + (GEMINI_NOTE if args.source == "gemini" else ""),
                     messages=[{"role": "user", "content": f"Video title: {v['title']}\n\nCaptions:\n{c['text']}"}],
-                    output_format=Window,
-                    output_config={"effort": "low"},
+                    schema=Window,
                 )
-            except anthropic.RateLimitError:
-                print("Rate limited - stopping; re-run to resume."); break
-            except anthropic.APIStatusError as e:
-                print(f"  ! {key}: API error {e.status_code} {e.message}"); continue
-            except anthropic.APIConnectionError:
-                print("Connection lost - stopping; re-run to resume."); break
-            if resp.stop_reason != "end_turn" or resp.parsed_output is None:
-                print(f"  ! {key}: stop_reason={resp.stop_reason}, skipped"); continue
+            except llm.LLMError as e:
+                if e.status in (429, 500):   # quota hit or bad key: stop, re-run later resumes
+                    print(f"Stopping: {e}"); break
+                print(f"  ! {key}: {e}"); continue
 
-            for u in resp.parsed_output.learner_utterances:
+            for u in window.learner_utterances:
                 row = {"video_id": v["video_id"], "url": v["url"], "category": v["category"],
                        "transcript_source": args.source,
                        "tier": v["tier"], "license": v["license"], **u.model_dump()}
@@ -187,7 +175,7 @@ def main() -> None:
             for f in outs.values():
                 f.flush()
             done_f.write(key + "\n"); done_f.flush()
-            print(f"[{k}/{len(jobs)}] {key}: {len(resp.parsed_output.learner_utterances)} learner utterances")
+            print(f"[{k}/{len(jobs)}] {key}: {len(window.learner_utterances)} learner utterances")
     print(f"\nWrote {n_utt} utterances.")
 
 

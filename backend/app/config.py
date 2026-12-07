@@ -9,7 +9,9 @@ if _env.exists():
         line = line.strip()
         if line and not line.startswith("#") and "=" in line:
             k, v = line.split("=", 1)
-            os.environ.setdefault(k.strip(), v.split(" #")[0].strip())
+            k = k.strip().removeprefix("export ").strip()   # allow "export KEY=value"
+            v = v.split(" #")[0].strip().strip('"').strip("'")
+            os.environ.setdefault(k, v)
 
 # Whisper size: tiny | base | small | medium | large-v3. "small" runs OK on a laptop CPU.
 WHISPER_MODEL = os.getenv("WHISPER_MODEL", "small")
@@ -19,6 +21,5 @@ WHISPER_COMPUTE_TYPE = os.getenv("WHISPER_COMPUTE_TYPE", "int8")
 # "en" keeps Hinglish in Roman script ("mujhe kal leave chahiye"). Empty = auto-detect.
 ASR_LANGUAGE = os.getenv("ASR_LANGUAGE", "en") or None
 
-TUTOR_MODEL = os.getenv("TUTOR_MODEL", "claude-opus-5-5")
 # low = fastest replies; raise to medium/high if feedback quality matters more than speed.
 TUTOR_EFFORT = os.getenv("TUTOR_EFFORT", "low")

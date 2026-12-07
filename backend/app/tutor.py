@@ -1,17 +1,14 @@
 """The English tutor: grammar feedback + a conversational reply, as structured JSON.
 
-For now this calls the Claude API. In Phase 4 you'll replace `get_feedback`
+For now this calls a hosted LLM (Gemini or Claude, see llm.py). In Phase 4 you'll replace `get_feedback`
 with your own fine-tuned grammar-correction model and compare them on the same
 eval set - keep this function's input/output shape stable so the swap is easy.
 """
-import os
-from pathlib import Path
 from typing import Literal
 
-import anthropic
 from pydantic import BaseModel, Field
 
-from . import config
+from . import config, llm
 
 SYSTEM_PROMPT = """You are a friendly spoken-English tutor for Indian learners whose \
 first language is Hindi. Learners may speak English, Hinglish (Hindi + English mixed, \
@@ -57,35 +54,11 @@ class TutorReply(BaseModel):
     reply: str = Field(description="The tutor's next conversational turn, in English")
 
 
-_client: anthropic.Anthropic | None = None
-
-
-def client() -> anthropic.Anthropic:
-    global _client
-    if _client is None:  # reads ANTHROPIC_API_KEY (or an `ant auth login` profile)
-        _client = anthropic.Anthropic()
-    return _client
-
-
 def get_feedback(history: list[dict], user_text: str, scenario: str = "free_talk") -> TutorReply:
     """history: earlier turns as [{"role": "user"|"assistant", "content": str}, ...]"""
-    if not (os.getenv("ANTHROPIC_API_KEY") or os.getenv("ANTHROPIC_AUTH_TOKEN")
-            or os.getenv("ANTHROPIC_PROFILE") or Path("~/.config/anthropic").expanduser().exists()):
-        raise RuntimeError("No Anthropic credentials: put ANTHROPIC_API_KEY in .env "
-                           "(or run `ant auth login`).")
-    response = client().beta.messages.parse(
-        model=config.TUTOR_MODEL,
-        max_tokens=4000,
+    return llm.structured(
         system=SYSTEM_PROMPT.format(scenario=SCENARIOS.get(scenario, SCENARIOS["free_talk"])),
         messages=[*history, {"role": "user", "content": user_text}],
-        output_format=TutorReply,
-        output_config={"effort": config.TUTOR_EFFORT},
-        # If a safety classifier declines, the API retries on a fallback model automatically.
-        betas=["server-side-fallback-2026-07-01"],
-        fallbacks="default",
+        schema=TutorReply,
+        effort=config.TUTOR_EFFORT,
     )
-    if response.stop_reason == "refusal":
-        raise RuntimeError("The model declined this message. Try rephrasing it.")
-    if response.stop_reason == "max_tokens" or response.parsed_output is None:
-        raise RuntimeError("The tutor's answer was cut off or malformed. Please try again.")
-    return response.parsed_output
