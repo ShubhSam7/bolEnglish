@@ -9,6 +9,7 @@ For each ~350-word window of a video's captions, Claude:
     python ml/youtube_text/label_with_claude.py --dry-run          # count windows + cost estimate, no API calls
     python ml/youtube_text/label_with_claude.py --max-videos 5      # small paid test run
     python ml/youtube_text/label_with_claude.py                     # everything (resumable)
+    python ml/youtube_text/label_with_claude.py --source gemini     # use Gemini transcripts instead
 
 Output (one JSON object per learner utterance):
   data/tierA_learner_utterances.jsonl          Creative Commons sources: OK for training
@@ -53,6 +54,12 @@ caption_noise_suspected=true and do NOT list it as a learner mistake.
 5. If the window has no learner speech (intro, music, tutor monologue), return an \
 empty list."""
 
+GEMINI_NOTE = """
+
+This transcript was made by a speech model and already has speaker roles \
+(LEARNER / TUTOR). Trust them unless clearly swapped. Treat obvious mis-transcriptions \
+the same way as caption errors (caption_noise_suspected)."""
+
 
 class Mistake(BaseModel):
     original: str
@@ -86,7 +93,7 @@ def load_videos(max_videos: int | None) -> list[dict]:
 
 def pick_sub(video: dict) -> Path | None:
     """Prefer human captions, then English auto captions."""
-    files = [DATA / "raw" / f for f in video["sub_files"]]
+    files = [DATA / "raw" / f for f in video.get("sub_files", [])]
     order = ["en", "en-IN", "en-orig", "hi"]
     manual = video.get("manual_sub_langs", [])
     ranked = sorted(files, key=lambda f: (f.suffixes[-2][1:] not in manual,
@@ -94,8 +101,27 @@ def pick_sub(video: dict) -> Path | None:
     return ranked[0] if ranked else None
 
 
+def gemini_windows(video: dict, max_words: int = 350) -> list[dict]:
+    """Windows of speaker-labelled turns from gemini_transcribe.py output."""
+    path = DATA / "gemini" / f"{video['video_id']}.json"
+    if not path.exists():
+        return []
+    turns = json.loads(path.read_text(encoding="utf-8"))["turns"]
+    windows, cur, words = [], [], 0
+    for t in turns:
+        cur.append(f"[{t['start']}] {t['speaker'].upper()}: {t['text']}")
+        words += len(t["text"].split())
+        if words >= max_words:
+            windows.append({"text": "\n".join(cur)}); cur, words = [], 0
+    if cur:
+        windows.append({"text": "\n".join(cur)})
+    return windows
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
+    ap.add_argument("--source", choices=["captions", "gemini"], default="captions",
+                    help="captions = fetch_subs.py output, gemini = gemini_transcribe.py output")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--max-videos", type=int)
     args = ap.parse_args()
@@ -106,11 +132,13 @@ def main() -> None:
 
     jobs = []
     for v in videos:
-        sub = pick_sub(v)
-        if not sub:
-            continue
-        for i, c in enumerate(chunk(parse_vtt(sub.read_text(encoding="utf-8")))):
-            key = f"{v['video_id']}#{i}"
+        if args.source == "gemini":
+            windows = gemini_windows(v)
+        else:
+            sub = pick_sub(v)
+            windows = chunk(parse_vtt(sub.read_text(encoding="utf-8"))) if sub else []
+        for i, c in enumerate(windows):
+            key = f"{args.source}:{v['video_id']}#{i}"
             if key not in done:
                 jobs.append((key, v, c))
 
@@ -135,7 +163,8 @@ def main() -> None:
             try:
                 resp = client.messages.parse(
                     model=MODEL, max_tokens=16000,
-                    system=SYSTEM.format(category=v["category"].replace("_", " ")),
+                    system=SYSTEM.format(category=v["category"].replace("_", " "))
+                    + (GEMINI_NOTE if args.source == "gemini" else ""),
                     messages=[{"role": "user", "content": f"Video title: {v['title']}\n\nCaptions:\n{c['text']}"}],
                     output_format=Window,
                     output_config={"effort": "low"},
@@ -151,6 +180,7 @@ def main() -> None:
 
             for u in resp.parsed_output.learner_utterances:
                 row = {"video_id": v["video_id"], "url": v["url"], "category": v["category"],
+                       "transcript_source": args.source,
                        "tier": v["tier"], "license": v["license"], **u.model_dump()}
                 outs[v["tier"]].write(json.dumps(row, ensure_ascii=False) + "\n")
                 n_utt += 1
