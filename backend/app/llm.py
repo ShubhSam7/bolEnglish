@@ -7,6 +7,7 @@ Both providers are free (LLM_PROVIDER in .env):
 In Phase 4 your own fine-tuned model can be served through Ollama too.
 """
 import os
+import time
 from typing import TypeVar
 
 from pydantic import BaseModel, ValidationError
@@ -15,7 +16,7 @@ from . import config  # noqa: F401  (loads .env before we read settings)
 
 T = TypeVar("T", bound=BaseModel)
 
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")  # check Google's model list for the current Flash
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash")  # set GEMINI_MODEL in .env to override
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:7b")
 
 
@@ -49,6 +50,22 @@ def structured(system: str, messages: list[dict], schema: type[T]) -> T:
 _gclient = None
 
 
+def gemini_generate(client, *, model: str = "", waits: tuple[int, ...] = (5, 15, 30, 60), **kwargs):
+    """client.models.generate_content, retried on 503 "high demand" and 429 rate limits,
+    which are usually brief. Other errors are raised at once."""
+    from google.genai import errors
+
+    for attempt in range(len(waits) + 1):
+        try:
+            return client.models.generate_content(model=model or GEMINI_MODEL, **kwargs)
+        except (errors.ServerError, errors.ClientError) as e:
+            retryable = isinstance(e, errors.ServerError) or e.code == 429
+            if not retryable or attempt == len(waits):
+                raise
+            print(f"    … Gemini {e.code}, retrying in {waits[attempt]}s", flush=True)
+            time.sleep(waits[attempt])
+
+
 def _gemini(system: str, messages: list[dict], schema: type[T]) -> T:
     global _gclient
     from google import genai
@@ -59,8 +76,8 @@ def _gemini(system: str, messages: list[dict], schema: type[T]) -> T:
     contents = [types.Content(role="model" if m["role"] == "assistant" else "user",
                               parts=[types.Part(text=m["content"])]) for m in messages]
     try:
-        resp = _gclient.models.generate_content(
-            model=GEMINI_MODEL, contents=contents,
+        resp = gemini_generate(
+            _gclient, contents=contents,
             config=types.GenerateContentConfig(
                 system_instruction=system,
                 response_mime_type="application/json",

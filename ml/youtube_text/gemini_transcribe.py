@@ -2,7 +2,7 @@
 with speaker roles (learner / tutor). Better than auto-captions for knowing who said
 what, so it's the better choice for a small, high-quality sample set.
 
-    export GEMINI_API_KEY=...                       # from Google AI Studio
+    GEMINI_API_KEY=... in the repo .env             # from Google AI Studio
     python ml/youtube_text/gemini_transcribe.py https://www.youtube.com/watch?v=XXXX ...
     python ml/youtube_text/gemini_transcribe.py --from-sources 2     # 2 videos per line of sources.txt
     python ml/youtube_text/gemini_transcribe.py --max-minutes 10 URL # only the first 10 minutes
@@ -31,10 +31,14 @@ from pydantic import BaseModel, Field
 from fetch_subs import list_videos, read_sources
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[1]))
+from backend.app import config  # noqa: E402,F401  (loads GEMINI_API_KEY / GEMINI_MODEL from .env)
+from backend.app.llm import GEMINI_MODEL, gemini_generate  # noqa: E402
+
 DATA = HERE / "data"
 OUT = DATA / "gemini"
 VIDEOS = DATA / "videos.jsonl"
-MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")  # check Google's model list for the current Flash model
+MODEL = GEMINI_MODEL  # same model as the app; set GEMINI_MODEL in .env
 PIECE_SECS = 600
 
 PROMPT = """This video is a spoken-English practice session or mock interview. A learner \
@@ -108,8 +112,8 @@ def transcribe(client: genai.Client, url: str, duration: int, max_secs: int | No
     for start in range(0, max(end_all, 1), PIECE_SECS):
         end = min(start + PIECE_SECS, end_all)
         print(f"    {mmss(start)}-{mmss(end)} ...", flush=True)
-        resp = client.models.generate_content(
-            model=MODEL,
+        resp = gemini_generate(
+            client, model=MODEL, waits=(15, 45, 90, 180),
             contents=types.Content(parts=[
                 types.Part(
                     file_data=types.FileData(file_uri=url),

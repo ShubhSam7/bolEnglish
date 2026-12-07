@@ -19,12 +19,12 @@ The LLM then labels the learner's mistakes the same way as above.
 
 ```bash
 pip install google-genai yt-dlp
-export GEMINI_API_KEY=...        # Google AI Studio
+# GEMINI_API_KEY=... goes in the repo .env (Google AI Studio); the scripts read it
 python ml/youtube_text/gemini_transcribe.py --max-minutes 10 URL1 URL2 ...   # or --from-sources 2
 python ml/youtube_text/label_utterances.py --source gemini --dry-run
 python ml/youtube_text/label_utterances.py --source gemini
 ```
-Set `GEMINI_MODEL` to Google's current Flash model if the default has been retired.
+Default model: `gemini-3.5-flash`; set `GEMINI_MODEL` in `.env` to override (e.g. if it is retired or overloaded). 503 "high demand" and 429 rate-limit errors are retried automatically.
 
 ## Rules for using this data
 - **Tier A** (Creative Commons): may be used to train models you release.
