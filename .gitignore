@@ -6,3 +6,4 @@ eval/data/audio/*
 eval/results/
 *.wav
 *.webm
+ml/youtube_text/data/

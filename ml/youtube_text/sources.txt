@@ -1,0 +1,14 @@
+# One source per line:  category | URL (channel, playlist or video) or ytsearchN:query | max videos
+# Channel handles below came from an AI-generated list - unverified; wrong ones are just skipped.
+# Categories map to the app's practice scenarios.
+free_talk     | ytsearch30:Clapingo conversation with tutor          | 30
+free_talk     | ytsearch30:EnglishYaari conversation practice         | 30
+free_talk     | ytsearch20:Cambly conversation Indian                 | 20
+free_talk     | ytsearch20:AceFluency conversation                    | 20
+free_talk     | https://www.youtube.com/@Trytothrive001/videos        | 30
+free_talk     | https://www.youtube.com/@AshuOfficial2021/videos      | 30
+job_interview | ytsearch30:Hindi medium student SSB mock interview    | 30
+job_interview | ytsearch20:mock HR interview fresher India            | 20
+job_interview | ytsearch20:campus placement mock interview HR round   | 20
+ielts_part2   | ytsearch20:IELTS speaking mock test India band 5.5    | 20
+ielts_part2   | ytsearch20:IELTS speaking mock test band 5 Indian student | 20
