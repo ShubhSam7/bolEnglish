@@ -5,7 +5,7 @@ a minimal correction, and the mistake types. It comes from practice calls and mo
 interviews on YouTube. Only captions are downloaded, never audio.
 
 ```bash
-pip install yt-dlp google-genai pydantic   # uses the LLM key from .env (Gemini or Claude)
+pip install yt-dlp google-genai pydantic   # uses the LLM set in .env (Gemini or Ollama)
 python ml/youtube_text/fetch_subs.py --limit 3            # 1. captions + metadata (run on your laptop)
 python ml/youtube_text/label_utterances.py --dry-run     # 2a. check how many requests it will make
 python ml/youtube_text/label_utterances.py --max-videos 5   # 2b. small test, then read the output!

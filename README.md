@@ -18,10 +18,16 @@ Browser (record / type) ──► FastAPI ──► faster-whisper (ASR + fluenc
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env        # then add GEMINI_API_KEY (free at aistudio.google.com) or ANTHROPIC_API_KEY
+cp .env.example .env        # then add GEMINI_API_KEY (free at aistudio.google.com)
 ```
 You need `ffmpeg` installed (`sudo apt install ffmpeg` / `brew install ffmpeg`).
 The first run downloads the Whisper model (~460 MB for `small`).
+
+### Free LLM options
+| Option | Setup | Good for |
+|---|---|---|
+| **Gemini** (default) | `GEMINI_API_KEY=...` in `.env` | Best quality; free tier has daily request limits |
+| **Ollama** (local) | Install from ollama.com, `ollama pull qwen2.5:7b`, set `LLM_PROVIDER=ollama` | Unlimited and offline; slower and less accurate. Needs about 8 GB RAM |
 
 ## Run
 

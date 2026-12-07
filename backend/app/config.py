@@ -20,6 +20,3 @@ WHISPER_DEVICE = os.getenv("WHISPER_DEVICE", "cpu")  # "cuda" if you have a GPU
 WHISPER_COMPUTE_TYPE = os.getenv("WHISPER_COMPUTE_TYPE", "int8")
 # "en" keeps Hinglish in Roman script ("mujhe kal leave chahiye"). Empty = auto-detect.
 ASR_LANGUAGE = os.getenv("ASR_LANGUAGE", "en") or None
-
-# low = fastest replies; raise to medium/high if feedback quality matters more than speed.
-TUTOR_EFFORT = os.getenv("TUTOR_EFFORT", "low")

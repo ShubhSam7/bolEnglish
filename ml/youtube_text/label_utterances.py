@@ -1,5 +1,5 @@
 """Step 2: turn caption text into a labelled learner-English dataset with an LLM
-(Gemini or Claude - whichever key is in .env, see backend/app/llm.py).
+(Gemini or a local Ollama model - see backend/app/llm.py).
 
 For each ~350-word window of a video's captions, the LLM:
   - keeps only the LEARNER's speech (drops tutor / interviewer turns),

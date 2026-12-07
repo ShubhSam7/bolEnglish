@@ -1,6 +1,6 @@
 """The English tutor: grammar feedback + a conversational reply, as structured JSON.
 
-For now this calls a hosted LLM (Gemini or Claude, see llm.py). In Phase 4 you'll replace `get_feedback`
+For now this calls a hosted LLM (Gemini or a local Ollama model, see llm.py). In Phase 4 you'll replace `get_feedback`
 with your own fine-tuned grammar-correction model and compare them on the same
 eval set - keep this function's input/output shape stable so the swap is easy.
 """
@@ -8,7 +8,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from . import config, llm
+from . import llm
 
 SYSTEM_PROMPT = """You are a friendly spoken-English tutor for Indian learners whose \
 first language is Hindi. Learners may speak English, Hinglish (Hindi + English mixed, \
@@ -60,5 +60,4 @@ def get_feedback(history: list[dict], user_text: str, scenario: str = "free_talk
         system=SYSTEM_PROMPT.format(scenario=SCENARIOS.get(scenario, SCENARIOS["free_talk"])),
         messages=[*history, {"role": "user", "content": user_text}],
         schema=TutorReply,
-        effort=config.TUTOR_EFFORT,
     )
