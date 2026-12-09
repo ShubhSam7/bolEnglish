@@ -111,12 +111,16 @@ GitHub Actions runs the same checks on every push and pull request.
 ## Project layout
 
 ```
-backend/app/   config.py · asr.py (Whisper + fluency) · tutor.py (LLM feedback) · main.py (API)
-web/           index.html: single-page UI, no build step
-prototype/     voice_loop.py: terminal version of the whole loop
-eval/          compute_wer.py + your test set
-ml/            training notebooks (Phase 3+)
+backend/app/       config.py · asr.py (Whisper + fluency) · llm.py (Gemini/Ollama) · tutor.py · main.py (API)
+web/               index.html: single-page UI, no build step
+prototype/         voice_loop.py: terminal version of the whole loop
+scripts/           fetch_yt_clips.py: 30-60 s eval clips from YouTube, licence-tagged
+eval/              compute_wer.py: WER / CER / speed, drafts, exclude
+ml/youtube_text/   learner-English text dataset from YouTube (captions or Gemini transcripts)
+tests/             pytest suite (no network, LLM mocked)
+docs/              ARCHITECTURE.md: what each part does and how they connect
 ```
+Full walkthrough: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Roadmap
 
