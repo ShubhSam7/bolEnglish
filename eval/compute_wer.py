@@ -9,6 +9,9 @@
    writes drafts marked reference_source=draft:<model>. Drafts are NOT scored (a model
    graded against its own draft scores ~0% WER): correct each one by ear, then set "human".
    Rows with an empty reference_text or a draft reference are skipped.
+   Bad clips (wrong language, music, junk) can be left out for good:
+       python eval/compute_wer.py --exclude CLIP_ID [CLIP_ID ...] --reason "not English"
+       python eval/compute_wer.py --restore CLIP_ID      # back in, as a draft to check again
 3. Run:
        python eval/compute_wer.py                                  # small, medium, large-v3
        python eval/compute_wer.py --models small --limit 5         # quick check
@@ -49,11 +52,52 @@ def normalize(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
+def is_excluded(r: dict) -> bool:
+    return (r.get("reference_source") or "").startswith("exclude")
+
+
 def is_scorable(r: dict, include_drafts: bool = False) -> bool:
-    """Has a reference that a human has checked (or a draft, if explicitly allowed)."""
-    if not (r.get("reference_text") or "").strip():
+    """Has a reference that a human has checked (or a draft, if explicitly allowed); never an excluded clip."""
+    if is_excluded(r) or not (r.get("reference_text") or "").strip():
         return False
     return include_drafts or not (r.get("reference_source") or "").startswith("draft")
+
+
+def read_manifest(path: Path) -> tuple[list[str], list[dict]]:
+    with path.open(newline="", encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        fields, rows = list(reader.fieldnames or []), list(reader)
+    if "reference_source" not in fields:
+        fields.append("reference_source")
+    return fields, rows
+
+
+def save_manifest(path: Path, fields: list[str], rows: list[dict]) -> None:
+    tmp = path.with_suffix(".csv.tmp")
+    with tmp.open("w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
+        w.writeheader()
+        w.writerows(rows)
+    tmp.replace(path)
+
+
+def set_excluded(path: Path, clip_ids: list[str], exclude: bool, reason: str = "") -> list[str]:
+    """Mark clips as excluded (never transcribed or scored) or restore them as drafts to re-check.
+
+    The transcript text is kept either way. Returns the clip ids that were not found.
+    """
+    fields, rows = read_manifest(path)
+    by_id = {r["clip_id"]: r for r in rows}
+    for cid in clip_ids:
+        r = by_id.get(cid)
+        if r is None:
+            continue
+        if exclude:
+            r["reference_source"] = "exclude" + (f":{reason.strip()}" if reason.strip() else "")
+        elif is_excluded(r):
+            r["reference_source"] = "draft:restored" if (r.get("reference_text") or "").strip() else ""
+    save_manifest(path, fields, rows)
+    return [c for c in clip_ids if c not in by_id]
 
 
 def load_rows(manifest: Path, need_reference: bool = True,
@@ -64,7 +108,7 @@ def load_rows(manifest: Path, need_reference: bool = True,
     with manifest.open(newline="", encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
     no_ref = [r for r in rows if not is_scorable(r, include_drafts)]
-    with_ref = [r for r in rows if is_scorable(r, include_drafts) or not need_reference]
+    with_ref = [r for r in rows if is_scorable(r, include_drafts) or (not need_reference and not is_excluded(r))]
     missing = [r for r in with_ref if not (ROOT / r["audio_path"]).exists()]
     for r in missing:
         print(f"skip (audio missing): {r['audio_path']}")
@@ -148,13 +192,9 @@ def write_drafts(args: argparse.Namespace) -> None:
     from backend.app import asr, config
 
     model = args.models[0]
-    with args.manifest.open(newline="", encoding="utf-8") as f:
-        reader = csv.DictReader(f)
-        fields = list(reader.fieldnames or [])
-        rows = list(reader)
-    if "reference_source" not in fields:
-        fields.append("reference_source")
-    todo = [r for r in rows if not (r.get("reference_text") or "").strip() and (ROOT / r["audio_path"]).exists()]
+    fields, rows = read_manifest(args.manifest)
+    todo = [r for r in rows if not (r.get("reference_text") or "").strip() and not is_excluded(r)
+            and (ROOT / r["audio_path"]).exists()]
     if args.limit:
         todo = todo[:args.limit]
     print(f"Writing {model} drafts for {len(todo)} clips without a reference "
@@ -168,12 +208,7 @@ def write_drafts(args: argparse.Namespace) -> None:
         t = time.perf_counter()
         r["reference_text"] = asr.transcribe(str(ROOT / r["audio_path"]))["text"]
         r["reference_source"] = f"draft:{Path(model).name}"
-        tmp = args.manifest.with_suffix(".csv.tmp")
-        with tmp.open("w", newline="", encoding="utf-8") as f:
-            w = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
-            w.writeheader()
-            w.writerows(rows)
-        tmp.replace(args.manifest)
+        save_manifest(args.manifest, fields, rows)
         print(f"  [{k}/{len(todo)}] {time.perf_counter() - t:5.1f}s  {r['clip_id']}  {r['reference_text'][:60]}",
               flush=True)
     print(f"\nDone in {time.perf_counter() - t_all:.0f}s. Now listen to each clip, fix its reference_text, "
@@ -204,8 +239,24 @@ def main(argv: list[str] | None = None) -> None:
                          "as a draft (reference_source=draft:MODEL) to correct by ear; uses the first --models")
     ap.add_argument("--include-drafts", action="store_true",
                     help="also score unchecked drafts (biased toward the model that wrote them - debugging only)")
+    ap.add_argument("--exclude", nargs="+", metavar="CLIP_ID",
+                    help="leave these clips out of drafting and scoring for good (e.g. wrong language, music)")
+    ap.add_argument("--reason", default="", help="why, stored with --exclude (e.g. 'not English')")
+    ap.add_argument("--restore", nargs="+", metavar="CLIP_ID",
+                    help="undo --exclude; the clip comes back as a draft to check by ear")
     args = ap.parse_args(argv)
 
+    if args.exclude or args.restore:
+        ids = args.exclude or args.restore
+        missing = set_excluded(args.manifest, ids, exclude=bool(args.exclude), reason=args.reason)
+        done = [c for c in ids if c not in missing]
+        print(f"{'Excluded' if args.exclude else 'Restored'} {len(done)} clip(s): {', '.join(done)}")
+        if missing:
+            print(f"Not in the manifest: {', '.join(missing)}")
+        _, rows = read_manifest(args.manifest)
+        print(f"Manifest: {sum(is_excluded(r) for r in rows)} excluded, "
+              f"{sum(is_scorable(r) for r in rows)} scorable of {len(rows)}")
+        return
     if args.write_drafts:
         write_drafts(args)
         return

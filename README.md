@@ -74,6 +74,13 @@ set `human`: a model graded against its own draft would score close to 0% WER. R
 checked reference are skipped. `--transcribe-only` reports speed and saves transcripts without
 touching the manifest.
 
+Clips that don't belong in an Indian-English eval set (another language, music, junk) can be
+left out for good; the text is kept, and `--restore` brings a clip back as a draft:
+```bash
+python eval/compute_wer.py --exclude CLIP_ID [CLIP_ID ...] --reason "not English"
+python eval/compute_wer.py --restore CLIP_ID
+```
+
 **3. Run the baseline:**
 ```bash
 python eval/compute_wer.py --models small --limit 5          # quick check
