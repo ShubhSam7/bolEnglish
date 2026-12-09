@@ -7,3 +7,13 @@ eval/results/
 *.wav
 *.webm
 ml/youtube_text/data/
+
+# Eval audio and dataset files stay local - never pushed to GitHub
+eval/data/clips/
+eval/data/.cache/
+eval/data/manifest.csv
+*.mp3
+*.m4a
+*.flac
+*.ogg
+*.opus

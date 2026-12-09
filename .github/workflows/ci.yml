@@ -22,6 +22,11 @@ jobs:
             requirements.txt
             requirements-dev.txt
 
+      - name: No audio or dataset files in git
+        run: |
+          bad=$(git ls-files | grep -iE '\.(wav|mp3|m4a|webm|flac|ogg|opus)$|^eval/data/clips/|^eval/data/manifest\.csv$|^ml/youtube_text/data/|(^|/)\.env$' || true)
+          if [ -n "$bad" ]; then echo "These must not be committed:"; echo "$bad"; exit 1; fi
+
       - name: Install dependencies
         run: pip install -r requirements-dev.txt
 

@@ -44,17 +44,52 @@ python prototype/voice_loop.py          # mic
 python prototype/voice_loop.py my.wav   # or a file
 ```
 
-## Evaluation (do this in week 1!)
+## Evaluation: ASR baselines (Phase 2)
 
-1. Record 50-100 short clips of real Indian-English / Hinglish speech into `eval/data/audio/`.
-2. Add one row per clip to `eval/data/manifest.csv` with the **verbatim** transcript
-   (mistakes and "umm"s included) and the corrected sentence.
-3. `python eval/compute_wer.py` prints the baseline WER/CER and saves a JSON report in `eval/results/`.
+Audio clips and the filled-in manifest stay **local only**: `eval/data/clips/`,
+`eval/data/.cache/` and `eval/data/manifest.csv` are gitignored, and CI fails if any audio
+file is committed. `eval/data/manifest.example.csv` shows the columns.
 
-| Model | WER | CER | Notes |
-|---|---|---|---|
-| whisper-small (baseline) | _fill in_ | _fill in_ | |
-| whisper-small fine-tuned (Phase 3) | | | |
+**1. Get 30-60 s clips from YouTube** (needs `brew install ffmpeg deno`):
+```bash
+python scripts/fetch_yt_clips.py --dry-run --from-sources 3 --target-clips 75   # preview, no downloads
+python scripts/fetch_yt_clips.py --from-sources 3 --target-clips 75 --per-video 3
+python scripts/fetch_yt_clips.py --cc-search "mock interview India" --tier A --target-clips 100
+```
+Clips are cut inside pauses (Silero VAD), saved as 16 kHz mono 16-bit WAV, and tagged
+**Tier A** (Creative Commons: may be used for training later) or **Tier B** (standard
+licence: evaluation only). Re-running is safe; `--target-clips` counts what's already there.
+
+**2. Write the reference transcripts by ear.** For each row of `eval/data/manifest.csv`, put
+exactly what was said in `reference_text`, with mistakes, fillers ("umm", "matlab") and
+Hindi words (Roman script) included. Rows without a reference are skipped.
+
+**3. Run the baseline:**
+```bash
+python eval/compute_wer.py --models small --limit 5          # quick check
+python eval/compute_wer.py --models small medium large-v3    # full baseline
+```
+This prints WER, CER and real-time factor (RTF: transcription time ÷ audio length, after a
+warm-up) for each model, plus WER per licence tier, and a Markdown table ready to paste
+below. Per-clip results go to `eval/results/` (gitignored) for error analysis.
+
+### Baselines
+
+| Model | WER | CER | RTF | Clips (min) | Machine |
+|---|---|---|---|---|---|
+| whisper-small (int8) | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
+| whisper-medium (int8) | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
+| whisper-large-v3 (int8) | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
+| whisper-small fine-tuned (Phase 3) | | | | | |
+
+## Development
+
+```bash
+pip install -r requirements-dev.txt
+ruff check .
+pytest            # no API keys or network needed: the LLM is mocked
+```
+GitHub Actions runs the same checks on every push and pull request.
 
 ## Project layout
 

@@ -1,9 +1,11 @@
 google-genai>=1.0
 ollama>=0.4              # optional, only for LLM_PROVIDER=ollama
 yt-dlp
+yt-dlp-ejs              # solves YouTube JS challenges with deno (brew install deno) - needed to download audio
 fastapi>=0.115
 uvicorn[standard]>=0.30
 python-multipart>=0.0.9
 faster-whisper>=1.1
+av<19                    # faster-whisper 1.2.1 passes metadata_errors, which PyAV 19 removed
 jiwer>=3.0
 pydantic>=2.7
