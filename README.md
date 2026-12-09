@@ -63,7 +63,16 @@ licence: evaluation only). Re-running is safe; `--target-clips` counts what's al
 
 **2. Write the reference transcripts by ear.** For each row of `eval/data/manifest.csv`, put
 exactly what was said in `reference_text`, with mistakes, fillers ("umm", "matlab") and
-Hindi words (Roman script) included. Rows without a reference are skipped.
+Hindi words (Roman script) included, and set `reference_source` to `human`.
+To start from a machine draft instead of a blank (Whisper large-v3-turbo, about 4x real time
+on an M-series CPU):
+```bash
+python eval/compute_wer.py --models large-v3-turbo --write-drafts    # resumable
+```
+Drafts are marked `draft:large-v3-turbo` and are **not scored** until you correct them by ear and
+set `human`: a model graded against its own draft would score close to 0% WER. Rows without a
+checked reference are skipped. `--transcribe-only` reports speed and saves transcripts without
+touching the manifest.
 
 **3. Run the baseline:**
 ```bash

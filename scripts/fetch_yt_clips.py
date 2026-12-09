@@ -50,7 +50,9 @@ MANIFEST = ROOT / "eval" / "data" / "manifest.csv"
 GEMINI = ROOT / "ml" / "youtube_text" / "data" / "gemini"
 SOURCES = ROOT / "ml" / "youtube_text" / "sources.txt"
 FIELDS = ["clip_id", "audio_path", "source_url", "video_id", "speaker_id",
-          "duration_sec", "license_tier", "reference_text"]
+          "duration_sec", "license_tier", "reference_text", "reference_source"]
+# reference_source: "" (no transcript yet), "draft:<model>" (machine draft - NOT scored), "human" (checked by ear)
+OLD_FIELDS = FIELDS[:-1]
 CC_FILTER = "EgIwAQ%3D%3D"   # YouTube's own "Creative Commons" search filter
 STATE = CACHE / "fetch_state.json"   # videos with no usable windows left / repeated download failures
 MAX_FAILS = 2
@@ -146,17 +148,30 @@ def read_manifest(path: Path = MANIFEST) -> list[dict]:
         return []
     with path.open(newline="", encoding="utf-8") as f:
         reader = csv.DictReader(f)
-        if reader.fieldnames != FIELDS:
+        if reader.fieldnames not in (FIELDS, OLD_FIELDS):
             sys.exit(f"{path} has columns {reader.fieldnames}, expected {FIELDS}. "
                      "Move the old file aside and re-run.")
-        return list(reader)
+        return [{k: r.get(k) or "" for k in FIELDS} for r in reader]
+
+
+def write_manifest(rows: list[dict], path: Path = MANIFEST) -> None:
+    """Rewrite the whole manifest (always with the current columns)."""
+    tmp = path.with_suffix(".csv.tmp")
+    with tmp.open("w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=FIELDS, extrasaction="ignore")
+        w.writeheader()
+        w.writerows({k: r.get(k) or "" for k in FIELDS} for r in rows)
+    tmp.replace(path)
 
 
 def append_manifest(rows: list[dict], path: Path = MANIFEST) -> None:
     new_file = not path.exists() or not path.read_text().strip()
     path.parent.mkdir(parents=True, exist_ok=True)
+    if not new_file and path.read_text(encoding="utf-8").splitlines()[0].split(",") == OLD_FIELDS:
+        write_manifest(read_manifest(path) + rows, path)   # migrate an old manifest to the new columns
+        return
     with path.open("a", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=FIELDS)
+        w = csv.DictWriter(f, fieldnames=FIELDS, extrasaction="ignore")
         if new_file:
             w.writeheader()
         w.writerows(rows)
@@ -359,7 +374,8 @@ def cut_clips(res: dict, args: argparse.Namespace, have_ids: set[str], want: int
         rows.append({"clip_id": clip_id, "audio_path": path.relative_to(ROOT).as_posix(),
                      "source_url": f"{meta['url']}&t={int(c.start)}s", "video_id": vid,
                      "speaker_id": f"{vid}:{dominant_speaker(turns, c.start, c.end) or 'unknown'}",
-                     "duration_sec": f"{c.duration:.2f}", "license_tier": meta["tier"], "reference_text": ""})
+                     "duration_sec": f"{c.duration:.2f}", "license_tier": meta["tier"], "reference_text": "",
+                     "reference_source": ""})
     res["windows"] = len(plans)
     if not args.keep_cache:
         wav.unlink(missing_ok=True)

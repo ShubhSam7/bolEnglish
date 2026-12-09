@@ -86,3 +86,13 @@ def test_manifest_round_trip(tmp_path):
     fyc.append_manifest([row], path)
     fyc.append_manifest([row | {"clip_id": "abc_0060000"}], path)
     assert [r["clip_id"] for r in fyc.read_manifest(path)] == ["abc_0001000", "abc_0060000"]
+
+
+def test_old_manifest_is_migrated_on_append(tmp_path):
+    path = tmp_path / "manifest.csv"
+    path.write_text(",".join(fyc.OLD_FIELDS) + "\nold_1,a.wav,u,v,s,40,B,hello\n")
+    fyc.append_manifest([dict.fromkeys(fyc.FIELDS, "") | {"clip_id": "new_1"}], path)
+    assert path.read_text().splitlines()[0].split(",") == fyc.FIELDS
+    rows = fyc.read_manifest(path)
+    assert [(r["clip_id"], r["reference_text"], r["reference_source"]) for r in rows] == [
+        ("old_1", "hello", ""), ("new_1", "", "")]
