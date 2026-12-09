@@ -53,7 +53,8 @@ file is committed. `eval/data/manifest.example.csv` shows the columns.
 **1. Get 30-60 s clips from YouTube** (needs `brew install ffmpeg deno`):
 ```bash
 python scripts/fetch_yt_clips.py --dry-run --from-sources 3 --target-clips 75   # preview, no downloads
-python scripts/fetch_yt_clips.py --from-sources 3 --target-clips 75 --per-video 3
+python scripts/fetch_yt_clips.py --from-sources 3 --batch-videos 4                # quick test batch first
+python scripts/fetch_yt_clips.py --from-sources 5 --target-clips 75 --download-timeout 90
 python scripts/fetch_yt_clips.py --cc-search "mock interview India" --tier A --target-clips 100
 ```
 Clips are cut inside pauses (Silero VAD), saved as 16 kHz mono 16-bit WAV, and tagged
