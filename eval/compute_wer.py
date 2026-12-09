@@ -49,7 +49,8 @@ def main() -> None:
     for r in rows:
         hyp = asr.transcribe(str(audio_dir / r["file"]))["text"]
         ref_n, hyp_n = normalize(r["verbatim"]), normalize(hyp)
-        refs.append(ref_n); hyps.append(hyp_n)
+        refs.append(ref_n)
+        hyps.append(hyp_n)
         w = jiwer.wer(ref_n, hyp_n)
         details.append({"file": r["file"], "wer": round(w, 3), "ref": r["verbatim"], "hyp": hyp})
         print(f"{w:6.1%}  {r['file']}\n        ref: {ref_n}\n        hyp: {hyp_n}")

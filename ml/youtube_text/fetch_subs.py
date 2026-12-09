@@ -88,7 +88,7 @@ def main() -> None:
 
     done = set()
     if VIDEOS.exists():
-        done = {json.loads(l)["video_id"] for l in VIDEOS.open()}
+        done = {json.loads(line)["video_id"] for line in VIDEOS.open()}
 
     with VIDEOS.open("a") as out:
         for category, src, n in read_sources(args.sources):

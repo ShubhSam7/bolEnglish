@@ -49,7 +49,7 @@ def fluency_metrics(segments, text: str) -> dict:
         return {"words": 0, "words_per_minute": 0, "pause_count": 0, "fillers": 0}
     speaking_secs = max(words[-1].end - words[0].start, 0.1)
     # A gap of > 0.7 s between words counts as a hesitation pause.
-    pauses = sum(1 for a, b in zip(words, words[1:]) if b.start - a.end > 0.7)
+    pauses = sum(1 for a, b in zip(words, words[1:], strict=False) if b.start - a.end > 0.7)
     tokens = re.findall(r"[a-zA-Z']+", text.lower())
     fillers = sum(1 for t in tokens if t in FILLERS)
     return {

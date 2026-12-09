@@ -1,0 +1,25 @@
+"""Shared test setup. Tests never call Gemini or any other network service."""
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+for p in (ROOT, ROOT / "ml" / "youtube_text"):
+    if str(p) not in sys.path:
+        sys.path.insert(0, str(p))
+
+
+@pytest.fixture(autouse=True)
+def no_real_llm(monkeypatch):
+    """Fail loudly if any test reaches the real LLM; tests patch llm.structured themselves."""
+    from backend.app import llm
+
+    def _blocked(*args, **kwargs):
+        raise AssertionError("A test tried to call the real LLM - patch backend.app.llm.structured")
+
+    monkeypatch.setattr(llm, "structured", _blocked)
+    monkeypatch.setattr(llm, "_gemini", _blocked)
+    monkeypatch.setattr(llm, "_ollama", _blocked)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)

@@ -87,18 +87,18 @@ def _gemini(system: str, messages: list[dict], schema: type[T]) -> T:
         )
     except errors.ClientError as e:
         if e.code == 429:
-            raise LLMError("Gemini rate/quota limit reached - wait a minute (free tier limits).", 429)
+            raise LLMError("Gemini rate/quota limit reached - wait a minute (free tier limits).", 429) from e
         if e.code in (400, 401, 403) and "key" in str(e).lower():
-            raise LLMError("Gemini API key is invalid - check GEMINI_API_KEY in .env", 500)
-        raise LLMError(f"Gemini error {e.code}: {e.message}")
+            raise LLMError("Gemini API key is invalid - check GEMINI_API_KEY in .env", 500) from e
+        raise LLMError(f"Gemini error {e.code}: {e.message}") from e
     except errors.ServerError as e:
-        raise LLMError(f"Gemini server error {e.code} - try again.")
+        raise LLMError(f"Gemini server error {e.code} - try again.") from e
     if isinstance(resp.parsed, schema):
         return resp.parsed
     try:
         return schema.model_validate_json(resp.text or "")
-    except ValidationError:
-        raise LLMError("The model's answer was malformed or blocked. Please try again.")
+    except ValidationError as e:
+        raise LLMError("The model's answer was malformed or blocked. Please try again.") from e
 
 
 # ---------- Ollama (local) ----------
@@ -114,12 +114,13 @@ def _ollama(system: str, messages: list[dict], schema: type[T]) -> T:
         )
     except ollama.ResponseError as e:
         if e.status_code == 404:
-            raise LLMError(f"Ollama model '{OLLAMA_MODEL}' not downloaded - run: ollama pull {OLLAMA_MODEL}", 500)
-        raise LLMError(f"Ollama error {e.status_code}: {e.error}")
-    except ConnectionError:
-        raise LLMError("Ollama isn't running - open the Ollama app (or run `ollama serve`).", 500)
+            raise LLMError(f"Ollama model '{OLLAMA_MODEL}' not downloaded - run: ollama pull {OLLAMA_MODEL}",
+                           500) from e
+        raise LLMError(f"Ollama error {e.status_code}: {e.error}") from e
+    except ConnectionError as e:
+        raise LLMError("Ollama isn't running - open the Ollama app (or run `ollama serve`).", 500) from e
     try:
         return schema.model_validate_json(resp.message.content or "")
-    except ValidationError:
+    except ValidationError as e:
         raise LLMError("The local model's answer didn't match the expected format. Try again "
-                       "or use a bigger model (OLLAMA_MODEL).")
+                       "or use a bigger model (OLLAMA_MODEL).") from e

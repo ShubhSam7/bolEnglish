@@ -24,11 +24,10 @@ from pathlib import Path
 from typing import Literal
 
 import yt_dlp
+from fetch_subs import list_videos, read_sources
 from google import genai
 from google.genai import errors, types
 from pydantic import BaseModel, Field
-
-from fetch_subs import list_videos, read_sources
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1]))
@@ -154,7 +153,7 @@ def main() -> None:
         sys.exit("Give video URLs or --from-sources N")
 
     OUT.mkdir(parents=True, exist_ok=True)
-    known = {json.loads(l)["video_id"]: json.loads(l) for l in VIDEOS.open()} if VIDEOS.exists() else {}
+    known = {(row := json.loads(line))["video_id"]: row for line in VIDEOS.open()} if VIDEOS.exists() else {}
     client = genai.Client()
 
     for url, category in jobs:
@@ -163,15 +162,19 @@ def main() -> None:
             continue
         vid = meta["video_id"]
         if (OUT / f"{vid}.json").exists():
-            print(f"= {vid} already transcribed"); continue
+            print(f"= {vid} already transcribed")
+            continue
         print(f"→ {vid} [{category}, tier {meta['tier']}, {meta['duration'] // 60} min] {meta['title'][:60]}")
         max_secs = args.max_minutes * 60 if args.max_minutes else None
         try:
             turns = transcribe(client, meta["url"], meta["duration"], max_secs)
         except errors.ClientError as e:   # bad key, private video, quota, unsupported model
-            print(f"  ! {vid}: {e}"); continue
+            print(f"  ! {vid}: {e}")
+            continue
         except errors.ServerError as e:
-            print(f"  ! {vid}: Gemini server error, try again later ({e})"); time.sleep(5); continue
+            print(f"  ! {vid}: Gemini server error, try again later ({e})")
+            time.sleep(5)
+            continue
         (OUT / f"{vid}.json").write_text(json.dumps({**meta, "transcriber": MODEL, "turns": turns},
                                                     ensure_ascii=False, indent=1))
         if vid not in known:
@@ -180,7 +183,8 @@ def main() -> None:
             known[vid] = meta
         n_learner = sum(t["speaker"] == "learner" for t in turns)
         learners = sorted({t["speaker_id"] for t in turns if t["speaker"] == "learner"})
-        print(f"  ✓ {len(turns)} turns ({n_learner} learner turns from {len(learners)} learner(s): {', '.join(learners)})")
+        print(f"  ✓ {len(turns)} turns ({n_learner} learner turns from "
+              f"{len(learners)} learner(s): {', '.join(learners)})")
 
 
 if __name__ == "__main__":

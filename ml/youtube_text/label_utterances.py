@@ -18,17 +18,18 @@ Output (one JSON object per learner utterance):
 """
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, Field
-
 from vtt_clean import chunk, parse_vtt
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1]))
 from backend.app import llm  # noqa: E402
+
 DATA = HERE / "data"
 SYSTEM = """You are building a dataset of real spoken English from Indian learners whose \
 first language is usually Hindi. You get YouTube auto-captions (no speaker labels, \
@@ -50,7 +51,8 @@ caption_noise_suspected=true and do NOT list it as a learner mistake.
 5. If the window has no learner speech (intro, music, tutor monologue), return an \
 empty list.
 6. Privacy: replace people's personal names in verbatim and corrected with [NAME] \
-(keep places, companies, colleges)."""
+(keep places, companies, colleges), and list every personal name you saw in the \
+window (tutor's and learners') in names_mentioned."""
 
 GEMINI_NOTE = """
 
@@ -70,7 +72,8 @@ class Mistake(BaseModel):
 
 class Utterance(BaseModel):
     timestamp: str = Field(description="mm:ss of the caption line the utterance starts on")
-    speaker_id: str = Field(description="learner id from the transcript, e.g. learner_2; 'learner_1' if there are no ids")
+    speaker_id: str = Field(
+        description="learner id from the transcript, e.g. learner_2; 'learner_1' if there are no ids")
     tutor_prompt: str = Field(description="What the tutor/interviewer said just before, if visible, else empty")
     verbatim: str
     corrected: str
@@ -81,13 +84,51 @@ class Utterance(BaseModel):
 
 class Window(BaseModel):
     learner_utterances: list[Utterance]
+    names_mentioned: list[str] = Field(default_factory=list,
+                                       description="every personal name of a person seen in this window")
+
+
+def redact_names(text: str, names: list[str]) -> str:
+    """Replace personal names with [NAME] - a code safety net on top of the LLM's own redaction.
+
+    Whole words only. A full name matches in any case ("simran khan")
+    a single part of a
+    multi-word name matches only when capitalised ("Simran"), so ordinary words that are also
+    names ("will", "rose") survive. Every other character - including the learner's grammar
+    mistakes - is left exactly as it was.
+    """
+    def sub(pattern: str, s: str, flags: int = 0) -> str:
+        return re.sub(rf"(?<![\w\[]){pattern}(?![\w\]])", "[NAME]", s, flags=flags)
+
+    full = sorted({n.strip() for n in names if n.strip() and n.strip() != "[NAME]"}, key=len, reverse=True)
+    for name in full:
+        text = sub(r"\s+".join(map(re.escape, name.split())), text, re.IGNORECASE)
+    parts = sorted({p for n in full for p in n.split() if len(p) > 1}, key=len, reverse=True)
+    for part in parts:
+        text = sub(re.escape(part[0].upper() + part[1:].lower()), text)
+    return text
+
+
+def rows_for_window(window: Window, video: dict, source: str) -> list[dict]:
+    """Dataset rows for one labelled window; verbatim is kept as-is apart from name redaction."""
+    rows = []
+    for u in window.learner_utterances:
+        utt = u.model_dump()
+        for field in ("verbatim", "corrected", "tutor_prompt"):
+            utt[field] = redact_names(utt[field], window.names_mentioned)
+        rows.append({"video_id": video["video_id"], "url": video["url"], "category": video["category"],
+                     "transcript_source": source,
+                     # globally unique speaker: use it to split train/test BY SPEAKER
+                     "speaker_key": f"{video['video_id']}:{u.speaker_id}",
+                     "tier": video["tier"], "license": video["license"], **utt})
+    return rows
 
 
 def load_videos(max_videos: int | None) -> list[dict]:
     path = DATA / "videos.jsonl"
     if not path.exists():
         sys.exit("No data/videos.jsonl - run fetch_subs.py first.")
-    vids = [json.loads(l) for l in path.open()]
+    vids = [json.loads(line) for line in path.open()]
     return vids[:max_videos] if max_videos else vids
 
 
@@ -113,7 +154,8 @@ def gemini_windows(video: dict, max_words: int = 350) -> list[dict]:
         cur.append(f"[{t['start']}] {sid.upper()}: {t['text']}")
         words += len(t["text"].split())
         if words >= max_words:
-            windows.append({"text": "\n".join(cur)}); cur, words = [], 0
+            windows.append({"text": "\n".join(cur)})
+            cur, words = [], 0
     if cur:
         windows.append({"text": "\n".join(cur)})
     return windows
@@ -168,20 +210,18 @@ def main() -> None:
                 )
             except llm.LLMError as e:
                 if e.status in (429, 500):   # quota hit or bad key: stop, re-run later resumes
-                    print(f"Stopping: {e}"); break
-                print(f"  ! {key}: {e}"); continue
+                    print(f"Stopping: {e}")
+                    break
+                print(f"  ! {key}: {e}")
+                continue
 
-            for u in window.learner_utterances:
-                row = {"video_id": v["video_id"], "url": v["url"], "category": v["category"],
-                       "transcript_source": args.source,
-                       # globally unique speaker: use it to split train/test BY SPEAKER
-                       "speaker_key": f"{v['video_id']}:{u.speaker_id}",
-                       "tier": v["tier"], "license": v["license"], **u.model_dump()}
+            for row in rows_for_window(window, v, args.source):
                 outs[v["tier"]].write(json.dumps(row, ensure_ascii=False) + "\n")
                 n_utt += 1
             for f in outs.values():
                 f.flush()
-            done_f.write(key + "\n"); done_f.flush()
+            done_f.write(key + "\n")
+            done_f.flush()
             print(f"[{k}/{len(jobs)}] {key}: {len(window.learner_utterances)} learner utterances")
     print(f"\nWrote {n_utt} utterances.")
 

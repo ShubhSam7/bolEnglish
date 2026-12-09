@@ -1,0 +1,55 @@
+"""/api/text smoke test with the LLM mocked out."""
+from fastapi.testclient import TestClient
+
+from backend.app import llm, main
+from backend.app.tutor import Mistake, TutorReply
+
+FAKE = TutorReply(
+    corrected_sentence="Yesterday I went to the office.",
+    natural_version="I went to the office yesterday.",
+    mistakes=[Mistake(original="i go", corrected="I went", type="tense",
+                      explanation_hinglish="Past ki baat hai, toh 'went' aayega.")],
+    reply="How was your day at the office?",
+)
+
+
+def test_api_text_returns_tutor_reply(monkeypatch):
+    calls = []
+
+    def fake_structured(system, messages, schema):
+        calls.append(messages)
+        assert schema is TutorReply
+        return FAKE
+
+    monkeypatch.setattr(llm, "structured", fake_structured)
+    client = TestClient(main.app)
+
+    resp = client.post("/api/text", json={"text": "yesterday i go to office"})
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert TutorReply.model_validate(body["feedback"]) == FAKE
+    assert body["transcript"] == "yesterday i go to office"
+    assert body["session_id"]
+    assert "llm" in body["timings_ms"]
+    assert calls[0][-1] == {"role": "user", "content": "yesterday i go to office"}
+
+
+def test_api_text_keeps_session_history(monkeypatch):
+    seen = []
+    monkeypatch.setattr(llm, "structured", lambda system, messages, schema: seen.append(messages) or FAKE)
+    client = TestClient(main.app)
+
+    sid = client.post("/api/text", json={"text": "hello"}).json()["session_id"]
+    client.post("/api/text", json={"text": "second turn", "session_id": sid})
+
+    assert [m["content"] for m in seen[1]] == ["hello", FAKE.reply, "second turn"]
+
+
+def test_api_text_llm_error_becomes_http_error(monkeypatch):
+    def boom(*a, **k):
+        raise llm.LLMError("quota", 429)
+
+    monkeypatch.setattr(llm, "structured", boom)
+    resp = TestClient(main.app).post("/api/text", json={"text": "hi"})
+    assert resp.status_code == 429

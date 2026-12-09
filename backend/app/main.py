@@ -76,7 +76,7 @@ def _tutor_turn(user_text: str, session_id: str | None, scenario: str) -> dict:
     try:
         fb = tutor.get_feedback(history, user_text, scenario)
     except llm.LLMError as e:
-        raise HTTPException(e.status, str(e))
+        raise HTTPException(e.status, str(e)) from e
     llm_ms = round((time.perf_counter() - t0) * 1000)
 
     # Keep history as plain text so it stays model-agnostic (easy to swap in your own model).

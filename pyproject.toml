@@ -1,0 +1,22 @@
+[project]
+name = "bolenglish"
+version = "0.1.0"
+description = "AI spoken-English coach for Hindi / Hinglish speakers"
+requires-python = ">=3.12"
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["ml/youtube_text/data", "eval/data", "eval/results"]
+
+[tool.ruff.lint]
+# Explicit list so results don't change when ruff's defaults change between versions.
+select = ["E", "F", "W", "I", "B"]
+ignore = ["B008"]   # FastAPI's File(...)/Form(...) defaults are the intended pattern
+
+[tool.ruff.lint.isort]
+known-first-party = ["backend"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
