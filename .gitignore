@@ -17,3 +17,12 @@ eval/data/manifest.csv
 *.flac
 *.ogg
 *.opus
+
+# Call recordings (only saved with KEEP_CALL_AUDIO) and logs stay local
+data/calls/
+logs/
+
+# Node deps live in frontend/; a stray root install must not be committed
+/node_modules/
+# Claude Code local settings (machine-specific permissions)
+.claude/settings.local.json

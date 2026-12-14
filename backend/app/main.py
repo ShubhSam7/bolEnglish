@@ -1,22 +1,37 @@
-"""FastAPI server: audio in -> transcript + feedback + reply out.
+"""FastAPI server (API only): voice call signalling, text / hold-to-talk turns, scenarios.
 
-Run from the project root:
-    uvicorn backend.app.main:app --reload
-Then open http://localhost:8000
+Run from the project root, next to the Next.js frontend:
+    uvicorn backend.app.main:app --reload        # http://localhost:8000/api/...
+    cd frontend && npm run dev                    # http://localhost:3000 (proxies /api to :8000)
 """
+import asyncio
 import os
 import tempfile
 import time
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.staticfiles import StaticFiles
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from . import asr, llm, tutor
+from backend.call import server as call_server
 
-app = FastAPI(title="BolEnglish")
+from . import asr, llm, store, tutor
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    yield
+    await call_server.shutdown()      # close any open WebRTC calls
+
+
+app = FastAPI(title="BolEnglish", lifespan=lifespan)
+app.include_router(call_server.router)   # /api/offer: real-time voice call (frontend/, route "/")
+# The Next.js dev server proxies /api, so CORS is only needed when the browser calls :8000 directly.
+app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+                   allow_methods=["*"], allow_headers=["*"])
 
 # In-memory conversation store: {session_id: [{"role", "content"}, ...]}.
 # Fine for a prototype; move to Postgres/Redis in Phase 6.
@@ -38,6 +53,14 @@ def health():
 @app.get("/api/scenarios")
 def scenarios():
     return tutor.SCENARIOS
+
+
+@app.get("/api/progress")
+async def progress(request: Request):
+    """The signed-in learner's last 30 days: recurring mistakes with trends, per-call numbers."""
+    user = await call_server.signed_in_user(request)
+    return {"user": {"name": user["name"], "email": user["email"]},
+            **await asyncio.to_thread(store.progress, user["id"])}
 
 
 @app.post("/api/talk")
@@ -86,8 +109,3 @@ def _tutor_turn(user_text: str, session_id: str | None, scenario: str) -> dict:
 
     return {"session_id": session_id, "transcript": user_text,
             "feedback": fb.model_dump(), "timings_ms": {"llm": llm_ms}}
-
-
-# Serve the web UI at "/" (mounted last so /api routes win).
-app.mount("/", StaticFiles(directory=Path(__file__).resolve().parents[2] / "web", html=True),
-          name="web")

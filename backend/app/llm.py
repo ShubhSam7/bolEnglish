@@ -1,7 +1,8 @@
 """One function, `structured()`, that asks an LLM for JSON matching a Pydantic model.
 
-Both providers are free (LLM_PROVIDER in .env):
-  gemini  - Google Gemini API, free tier (GEMINI_API_KEY from aistudio.google.com). Default.
+Providers (LLM_PROVIDER in .env; otherwise groq if GROQ_API_KEY is set, else gemini):
+  groq    - Groq API (GROQ_API_KEY from console.groq.com): very fast hosted open models.
+  gemini  - Google Gemini API, free tier (GEMINI_API_KEY from aistudio.google.com).
   ollama  - a model running on your own computer via Ollama (ollama.com). No key, no
             limits, works offline. Slower, and smaller models make more mistakes.
 In Phase 4 your own fine-tuned model can be served through Ollama too.
@@ -17,6 +18,8 @@ from . import config  # noqa: F401  (loads .env before we read settings)
 T = TypeVar("T", bound=BaseModel)
 
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash")  # set GEMINI_MODEL in .env to override
+# Used when GEMINI_MODEL is overloaded (503): the next attempt switches to it at once.
+GEMINI_FALLBACK_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:7b")
 
 
@@ -30,9 +33,11 @@ def provider() -> str:
     p = os.getenv("LLM_PROVIDER", "").strip().lower()
     if p:
         return p
+    if os.getenv("GROQ_API_KEY"):
+        return "groq"
     if os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY"):
         return "gemini"
-    raise LLMError("No LLM configured: put GEMINI_API_KEY (free, from Google AI Studio) in .env, "
+    raise LLMError("No LLM configured: put GROQ_API_KEY or GEMINI_API_KEY in .env, "
                    "or set LLM_PROVIDER=ollama to use a local model", 500)
 
 
@@ -43,25 +48,35 @@ def structured(system: str, messages: list[dict], schema: type[T]) -> T:
         return _gemini(system, messages, schema)
     if p == "ollama":
         return _ollama(system, messages, schema)
-    raise LLMError(f"Unknown LLM_PROVIDER '{p}' (use gemini or ollama)", 500)
+    if p == "groq":
+        return _groq(system, messages, schema)
+    raise LLMError(f"Unknown LLM_PROVIDER '{p}' (use groq, gemini or ollama)", 500)
 
 
 # ---------- Gemini ----------
 _gclient = None
 
 
-def gemini_generate(client, *, model: str = "", waits: tuple[int, ...] = (5, 15, 30, 60), **kwargs):
+def gemini_generate(client, *, model: str = "", waits: tuple[int, ...] = (5, 15, 30, 60),
+                    fallback: str | None = None, **kwargs):
     """client.models.generate_content, retried on 503 "high demand" and 429 rate limits,
-    which are usually brief. Other errors are raised at once."""
+    which are usually brief. Other errors are raised at once.
+    fallback: after the first 503, switch to this model straight away (no wait); a 503 means
+    that model is overloaded, so another model usually answers at once."""
     from google.genai import errors
 
+    model = model or GEMINI_MODEL
     for attempt in range(len(waits) + 1):
         try:
-            return client.models.generate_content(model=model or GEMINI_MODEL, **kwargs)
+            return client.models.generate_content(model=model, **kwargs)
         except (errors.ServerError, errors.ClientError) as e:
             retryable = isinstance(e, errors.ServerError) or e.code == 429
             if not retryable or attempt == len(waits):
                 raise
+            if isinstance(e, errors.ServerError) and fallback and fallback != model:
+                print(f"    … Gemini {e.code} on {model}, switching to {fallback}", flush=True)
+                model = fallback
+                continue
             print(f"    … Gemini {e.code}, retrying in {waits[attempt]}s", flush=True)
             time.sleep(waits[attempt])
 
@@ -77,7 +92,7 @@ def _gemini(system: str, messages: list[dict], schema: type[T]) -> T:
                               parts=[types.Part(text=m["content"])]) for m in messages]
     try:
         resp = gemini_generate(
-            _gclient, contents=contents,
+            _gclient, contents=contents, fallback=GEMINI_FALLBACK_MODEL,
             config=types.GenerateContentConfig(
                 system_instruction=system,
                 response_mime_type="application/json",
@@ -99,6 +114,39 @@ def _gemini(system: str, messages: list[dict], schema: type[T]) -> T:
         return schema.model_validate_json(resp.text or "")
     except ValidationError as e:
         raise LLMError("The model's answer was malformed or blocked. Please try again.") from e
+
+
+# ---------- Groq ----------
+_groq_client = None
+
+
+def _groq(system: str, messages: list[dict], schema: type[T]) -> T:
+    global _groq_client
+    import openai
+
+
+    if _groq_client is None:
+        _groq_client = openai.OpenAI(api_key=config.GROQ_API_KEY,
+                                     base_url="https://api.groq.com/openai/v1", max_retries=3)
+    try:
+        resp = _groq_client.chat.completions.create(
+            model=config.GROQ_FEEDBACK_MODEL,
+            messages=[{"role": "system", "content": system}, *messages],
+            response_format={"type": "json_schema", "json_schema": {
+                "name": schema.__name__, "schema": schema.model_json_schema(), "strict": False}},
+            reasoning_effort=config.GROQ_FEEDBACK_REASONING_EFFORT,
+            temperature=0.2,
+        )
+    except openai.AuthenticationError as e:
+        raise LLMError("Groq API key is invalid - check GROQ_API_KEY in .env", 500) from e
+    except openai.RateLimitError as e:
+        raise LLMError("Groq rate limit reached - wait a minute.", 429) from e
+    except openai.APIError as e:
+        raise LLMError(f"Groq error: {e.message}") from e
+    try:
+        return schema.model_validate_json(resp.choices[0].message.content or "")
+    except ValidationError as e:
+        raise LLMError("The model's answer was malformed. Please try again.") from e
 
 
 # ---------- Ollama (local) ----------

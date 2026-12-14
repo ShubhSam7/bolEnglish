@@ -21,5 +21,8 @@ def no_real_llm(monkeypatch):
     monkeypatch.setattr(llm, "structured", _blocked)
     monkeypatch.setattr(llm, "_gemini", _blocked)
     monkeypatch.setattr(llm, "_ollama", _blocked)
+    monkeypatch.setattr(llm, "_groq", _blocked)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)

@@ -53,3 +53,16 @@ def test_api_text_llm_error_becomes_http_error(monkeypatch):
     monkeypatch.setattr(llm, "structured", boom)
     resp = TestClient(main.app).post("/api/text", json={"text": "hi"})
     assert resp.status_code == 429
+
+
+def test_cors_allows_the_next_dev_server():
+    resp = TestClient(main.app).options("/api/text", headers={
+        "Origin": "http://localhost:3000", "Access-Control-Request-Method": "POST"})
+    assert resp.status_code == 200
+    assert resp.headers["access-control-allow-origin"] == "http://localhost:3000"
+
+
+def test_backend_is_api_only_now():
+    client = TestClient(main.app)
+    assert client.get("/").status_code == 404          # the UI lives in frontend/ (Next.js)
+    assert client.get("/api/health").json() == {"ok": True}

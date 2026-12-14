@@ -1,0 +1,266 @@
+"""The call pipeline (fast loop), built with Pipecat.
+
+    browser mic -> SmallWebRTC -> [audio tap] -> Sarvam STT (streaming, verbatim)
+      -> user turn (Silero VAD + smart-turn end-of-turn, patient with thinking pauses)
+      -> reply LLM (Groq gpt-oss-120b or Gemini Flash-Lite; streamed, short, at most one recast)
+      -> Sarvam TTS -> browser
+
+The audio tap keeps recent input audio; when a learner turn ends, `CallSession` cuts that turn
+out and runs the slow feedback loop in the background (see session.py).
+"""
+from __future__ import annotations
+
+import asyncio
+import os
+import time
+from dataclasses import dataclass
+
+from loguru import logger
+from pipecat.audio.turn.smart_turn.base_smart_turn import SmartTurnParams
+from pipecat.audio.turn.smart_turn.local_smart_turn_v3 import LocalSmartTurnAnalyzerV3
+from pipecat.audio.vad.silero import SileroVADAnalyzer
+from pipecat.audio.vad.vad_analyzer import VADParams
+from pipecat.frames.frames import InputAudioRawFrame, LLMRunFrame, LLMUpdateSettingsFrame
+from pipecat.pipeline.pipeline import Pipeline
+from pipecat.pipeline.worker import PipelineParams, PipelineWorker
+from pipecat.processors.aggregators.llm_context import LLMContext
+from pipecat.processors.aggregators.llm_response_universal import (
+    LLMContextAggregatorPair,
+    LLMUserAggregatorParams,
+)
+from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
+from pipecat.services.sarvam.stt import SarvamRealtimeSTTService
+from pipecat.services.sarvam.tts import SarvamTTSService
+from pipecat.transcriptions.language import Language
+from pipecat.transports.base_transport import TransportParams
+from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport
+from pipecat.turns.user_stop.turn_analyzer_user_turn_stop_strategy import (
+    TurnAnalyzerUserTurnStopStrategy,
+)
+from pipecat.turns.user_turn_strategies import UserTurnStrategies, default_user_turn_start_strategies
+from pipecat.workers.runner import WorkerRunner
+
+from backend.app import config, store, tutor
+
+from .reminder import ReminderQueue, make_reminder_speaker
+from .session import AudioRing, CallSession
+
+PRE_ROLL_SECS = 0.6     # turn-start fires a little after speech starts; keep the first word
+GREETING = ("[The call has just connected. Greet the learner warmly in one short sentence and "
+            "ask one easy opening question that fits the scenario.]")
+
+
+@dataclass
+class CallMemory:
+    """Who is on the call and what we know about them (None for anonymous/test calls)."""
+    user: dict                 # {"id", "name", "email"} from backend.app.auth
+    call_id: str               # row in the calls table
+    history: dict              # store.learner_history(): last 30 days, before this call
+
+
+class AudioTap(FrameProcessor):
+    """Copies learner audio into a ring buffer and passes every frame on unchanged."""
+
+    def __init__(self, ring: AudioRing):
+        super().__init__()
+        self.ring = ring
+
+    async def process_frame(self, frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+        if isinstance(frame, InputAudioRawFrame):
+            self.ring.add(frame.audio, frame.sample_rate)
+        await self.push_frame(frame, direction)
+
+
+def _gemini_key() -> str | None:
+    return os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+
+
+def require_keys() -> None:
+    llm_key = (("GROQ_API_KEY", config.GROQ_API_KEY) if config.CALL_LLM_PROVIDER == "groq"
+               else ("GEMINI_API_KEY", _gemini_key()))
+    missing = [k for k, v in (("SARVAM_API_KEY", config.SARVAM_API_KEY), llm_key) if not v]
+    if missing:
+        raise RuntimeError(f"Voice call needs {' and '.join(missing)} in .env")
+
+
+def make_reply_llm(system: str):
+    """The fast loop's LLM: short streamed replies. Groq by default (see config.CALL_LLM_PROVIDER)."""
+    if config.CALL_LLM_PROVIDER == "groq":
+        from pipecat.services.groq.llm import GroqLLMService
+        return GroqLLMService(api_key=config.GROQ_API_KEY, settings=GroqLLMService.Settings(
+            model=config.GROQ_MODEL, system_instruction=system, temperature=0.7,
+            max_tokens=400,           # includes the model's reasoning tokens
+            reasoning_effort=config.GROQ_REASONING_EFFORT))
+    from pipecat.services.google.llm import GoogleLLMService
+    return GoogleLLMService(api_key=_gemini_key(), settings=GoogleLLMService.Settings(
+        model=config.GEMINI_CALL_MODEL, system_instruction=system, temperature=0.7, max_tokens=150,
+        thinking=GoogleLLMService.ThinkingConfig(thinking_level=config.GEMINI_THINKING_LEVEL)))
+
+
+def build_call(webrtc_connection, request_data: dict | None = None,
+               memory: CallMemory | None = None) -> tuple[PipelineWorker, CallSession]:
+    """Wire up the pipeline and its event handlers; nothing connects until the worker runs."""
+    opts = request_data or {}
+    scenario = opts.get("scenario", "free_talk")
+    level = opts.get("level", "intermediate")
+    practice = [p for p in opts.get("practice", []) if isinstance(p, str)][:3]
+    if not practice and memory:
+        practice = tutor.practice_from_history(memory.history)   # recurring, not yet improving
+
+    transport = SmallWebRTCTransport(
+        webrtc_connection=webrtc_connection,
+        params=TransportParams(audio_in_enabled=True, audio_out_enabled=True),
+    )
+    stt = SarvamRealtimeSTTService(
+        api_key=config.SARVAM_API_KEY,
+        endpointing="manual",   # our VAD + smart-turn decide when the learner is done
+        settings=SarvamRealtimeSTTService.Settings(language=Language.EN_IN, mode=config.SARVAM_STT_MODE),
+    )
+    base_prompt = tutor.reply_prompt(scenario, level, practice)
+    if memory:
+        first_name = (memory.user.get("name") or "").split(" ")[0]
+        if first_name:
+            base_prompt += f"\nThe learner's name is {first_name}."
+        base_prompt += tutor.history_section(memory.history)
+    llm_service = make_reply_llm(base_prompt)
+    tts = SarvamTTSService(
+        api_key=config.SARVAM_API_KEY,
+        settings=SarvamTTSService.Settings(model=config.SARVAM_TTS_MODEL, voice=config.SARVAM_TTS_VOICE,
+                                           language=Language.EN_IN, pace=config.SARVAM_TTS_PACE),
+    )
+
+    context = LLMContext()
+    aggregators = LLMContextAggregatorPair(
+        context,
+        user_params=LLMUserAggregatorParams(
+            vad_analyzer=SileroVADAnalyzer(params=VADParams(stop_secs=config.VAD_STOP_SECS)),
+            user_turn_strategies=UserTurnStrategies(
+                start=default_user_turn_start_strategies(),
+                stop=[TurnAnalyzerUserTurnStopStrategy(turn_analyzer=LocalSmartTurnAnalyzerV3(
+                    params=SmartTurnParams(stop_secs=config.TURN_STOP_SECS)))],
+            ),
+        ),
+    )
+    user_agg, assistant_agg = aggregators.user(), aggregators.assistant()
+
+    ring = AudioRing()
+    reminders = ReminderQueue()
+    pipeline = Pipeline([transport.input(), AudioTap(ring), stt, user_agg, llm_service,
+                         make_reminder_speaker(reminders), tts, transport.output(), assistant_agg])
+    worker = PipelineWorker(pipeline, params=PipelineParams(enable_metrics=True,
+                                                            enable_usage_metrics=True))
+
+    # The reply model's system prompt = base + this call's mistakes so far, refreshed after every
+    # feedback card, so it can answer "what mistakes have I made?". Repeat reminders are NOT left to
+    # the model (it ignored them, R10): the bot speaks them itself, see reminder.py.
+    def compose_system() -> str:
+        return base_prompt + tutor.mistakes_section(session.summary()["top_mistakes"])
+
+    async def refresh_system() -> None:
+        await worker.queue_frames([LLMUpdateSettingsFrame(
+            delta=type(llm_service).Settings(system_instruction=compose_system()), service=llm_service)])
+
+    def background(coro, what: str) -> None:
+        """Run DB writes off the call's path; a failed save is logged, never breaks the call."""
+        async def guarded():
+            try:
+                await coro
+            except Exception:  # noqa: BLE001
+                logger.exception(f"{what} failed")
+        task = asyncio.create_task(guarded())
+        session._tasks.add(task)
+        task.add_done_callback(session._tasks.discard)
+
+    async def send(msg: dict) -> None:
+        await worker.rtvi.send_server_message(msg)
+        if msg.get("type") == "feedback_card":
+            await refresh_system()
+            if memory:
+                background(asyncio.to_thread(store.save_card, memory.call_id, memory.user["id"], msg), "save card")
+
+    saved = {"done": False}
+
+    async def save_summary() -> None:
+        """Store the summary once, when the learner ends the call or the connection drops."""
+        if not memory or saved["done"]:
+            return
+        saved["done"] = True
+        await session.drain(timeout=15)
+        await asyncio.to_thread(store.finish_call, memory.call_id, session.summary())
+
+    async def on_repeat(m: dict) -> None:
+        """The learner made this mistake again: the tutor says the right form once, before its next reply."""
+        logger.info(f"repeat reminder queued: {m['original']!r} -> {m['corrected']!r}")
+        reminders.queue(m["original"], m["corrected"])
+
+    session = CallSession(send=send, on_repeat=on_repeat, scenario=scenario, level=level,
+                          keep_audio=config.KEEP_CALL_AUDIO)
+    turn_start = {"t": None}
+
+    @user_agg.event_handler("on_user_turn_started")
+    async def _turn_started(aggregator, strategy):
+        turn_start["t"] = time.monotonic()
+
+    @user_agg.event_handler("on_user_turn_stopped")
+    async def _turn_stopped(aggregator, strategy, message):
+        end = time.monotonic()
+        start = (turn_start["t"] or end - 10) - PRE_ROLL_SECS
+        pcm, rate = ring.slice(start, end)
+        session.on_user_turn(message.content or "", pcm, rate)
+        reminders.on_user_turn_end()             # the reply to this turn opens with any queued reminder
+        logger.debug(f"user turn ended; reminder armed={reminders.armed}")
+
+    @assistant_agg.event_handler("on_assistant_turn_stopped")
+    async def _assistant_done(aggregator, message):
+        session.add_assistant(message.content or "")
+
+    @worker.rtvi.event_handler("on_client_message")
+    async def _client_message(rtvi, message):
+        if message.type == "end_call":
+            # Let feedback for the last turns finish, then send the after-call summary.
+            await session.drain(timeout=15)
+            await send(session.summary())
+            background(save_summary(), "save summary")
+
+    @transport.event_handler("on_client_connected")
+    async def _connected(transport, client):
+        logger.info(f"call {session.session_id} connected ({scenario}, {level})")
+        await send({"type": "call_started", "session_id": session.session_id})
+        warm = asyncio.create_task(session.warm_up())       # first feedback card ~5 s faster
+        session._tasks.add(warm)
+        warm.add_done_callback(session._tasks.discard)
+        context.add_message({"role": "user", "content": GREETING})
+        await worker.queue_frames([LLMRunFrame()])
+
+    @transport.event_handler("on_client_disconnected")
+    async def _disconnected(transport, client):
+        logger.info(f"call {session.session_id} ended after {len(session.cards)} feedback cards")
+        background(save_summary(), "save summary")   # if the learner just closed the tab
+        await worker.cancel()
+
+    return worker, session
+
+
+async def load_memory(user: dict, scenario: str, level: str) -> CallMemory | None:
+    """Last 30 days for this learner + a new call row. A database problem means a call without memory,
+    not a failed call."""
+    try:
+        await asyncio.to_thread(store.purge_old, user["id"])
+        history = await asyncio.to_thread(store.learner_history, user["id"])
+        call_id = await asyncio.to_thread(store.create_call, user["id"], scenario, level)
+        logger.info(f"memory for {user['id']}: {history['calls']} calls, {len(history['patterns'])} patterns")
+        return CallMemory(user=user, call_id=call_id, history=history)
+    except Exception:  # noqa: BLE001
+        logger.exception("could not load learner memory; continuing without it")
+        return None
+
+
+async def run_bot(webrtc_connection, request_data: dict | None = None, user: dict | None = None) -> None:
+    opts = request_data or {}
+    memory = await load_memory(user, opts.get("scenario", "free_talk"), opts.get("level", "intermediate")) \
+        if user else None
+    worker, _ = build_call(webrtc_connection, request_data, memory)
+    runner = WorkerRunner(handle_sigint=False)
+    await runner.add_workers(worker)
+    await runner.run()

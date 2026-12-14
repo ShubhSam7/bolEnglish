@@ -4,13 +4,22 @@ An AI spoken-English coach for Hindi / Hinglish speakers. Speak (or type Hinglis
 get your mistakes corrected with explanations in simple Hinglish, and keep the
 conversation going in practice scenarios (job interview, office, restaurant…).
 
-**Status: Phase 1 MVP.** Pre-trained Whisper for speech-to-text plus an LLM for
-feedback. Later phases replace these with fine-tuned models (see Roadmap).
+**Status:** a real-time practice call built from two loops, with accounts, 30-day memory and a progress
+page, plus the original text / hold-to-talk page.
+Later phases replace the hosted models with our own fine-tuned ones (see Roadmap).
 
 ```
-Browser (record / type) ──► FastAPI ──► faster-whisper (ASR + fluency metrics)
-        ▲                       └─────► Tutor LLM (structured JSON feedback)
-        └── corrections + reply + browser TTS
+FAST LOOP (the call, ~1-1.5 s)
+  mic ─► WebRTC ─► Sarvam streaming STT ─► end-of-turn (Silero VAD + smart-turn)
+      ─► Groq gpt-oss-120b, or Gemini Flash-Lite (streamed, 1-2 sentences, at most one gentle recast)
+      ─► Sarvam TTS ─► speaker
+SLOW LOOP (background, a few seconds, never delays the call)
+  turn audio ─► Whisper (verbatim + word timings) ─► fluency metrics
+             └► feedback JSON (Groq or Gemini: ranked mistakes, Hinglish explanations)
+                 ─► saved to Neon ─► a mistake repeated in the call: the bot says
+                    "By the way, we say 'X', not 'Y'." before its next reply
+MEMORY: the tutor starts each call knowing your last 30 days (recurring mistakes, trends);
+        /progress shows the same.
 ```
 
 ## Setup
@@ -23,19 +32,50 @@ cp .env.example .env        # then add GEMINI_API_KEY (free at aistudio.google.c
 You need `ffmpeg` installed (`sudo apt install ffmpeg` / `brew install ffmpeg`).
 The first run downloads the Whisper model (~460 MB for `small`).
 
+### Accounts and memory (Neon + Better Auth)
+
+Calls need a signed-in user. Users, sessions and the 30-day learner memory live in one Neon Postgres database.
+
+1. Create a Neon project and put its connection string in `.env` as `DATABASE_URL`.
+2. Set `BETTER_AUTH_SECRET` (e.g. `openssl rand -base64 32`) and `BETTER_AUTH_URL=http://localhost:3000`.
+3. Let the Next.js app read the same `.env`: Next only loads env files from `frontend/`, so link it once:
+   `ln -s ../.env frontend/.env.local`
+4. Create the tables: Better Auth's own (`"user"`, `session`, `account`, `verification`) with its CLI
+   (`cd frontend && npx @better-auth/cli migrate`), then the app's with `python -m backend.app.db migrate`
+   (`calls`, `turns`, `mistakes`; safe to re-run).
+
+Rows older than 30 days are deleted when the learner starts a call. Postgres may log an `sslmode` warning; it is
+harmless, and `sslmode=verify-full` in `DATABASE_URL` silences it.
+
+**Better Auth dashboard (optional):** set `BETTER_AUTH_API_KEY` from dash.better-auth.com, run `ngrok http 3000`,
+and add the tunnel's https address to `BETTER_AUTH_TRUSTED_ORIGINS` (comma-separated). The dashboard works only
+while the tunnel runs; a new ngrok address means updating that variable and restarting `npm run dev`.
+
 ### Free LLM options
 | Option | Setup | Good for |
 |---|---|---|
-| **Gemini** (default) | `GEMINI_API_KEY=...` in `.env` | Best quality; free tier has daily request limits |
+| **Groq** (default when set) | `GROQ_API_KEY=...` in `.env` | Fastest replies (~0.5 s); free tier is 200k tokens/day, which a long test session can use up |
+| **Gemini** | `GEMINI_API_KEY=...` in `.env` | Free tier has daily request limits; used when there is no Groq key |
 | **Ollama** (local) | Install from ollama.com, `ollama pull qwen2.5:7b`, set `LLM_PROVIDER=ollama` | Unlimited and offline; slower and less accurate. Needs about 8 GB RAM |
 
 ## Run
 
-**Web app:**
+**Web app** (two terminals; Node 20+):
 ```bash
+# terminal 1: API on :8000 (add --reload while developing so code changes are picked up)
 uvicorn backend.app.main:app --reload
-# open http://localhost:8000. Hold the mic button to talk, or type.
+
+# terminal 2: Next.js UI on :3000 (proxies /api/* to :8000)
+cd frontend && npm install && npm run dev
 ```
+Open http://localhost:3000, sign up, and start the real-time practice call (needs `SARVAM_API_KEY` and
+`GROQ_API_KEY`, or `GEMINI_API_KEY` with `CALL_LLM_PROVIDER=gemini`). http://localhost:3000/progress shows your
+recurring mistakes and per-call trends; http://localhost:3000/text is the text / hold-to-talk mode. Shortcuts on the call page: `Space` mute, `C` captions. If FastAPI runs somewhere
+else, start the UI with `BACKEND_URL=http://host:port npm run dev`.
+
+Call settings (`.env`): `SARVAM_STT_MODE` (default `verbatim`, keeps mistakes), `SARVAM_TTS_VOICE`,
+`TURN_STOP_SECS` (longest thinking pause before the turn ends, default 3 s), `GROQ_MODEL`
+(default `openai/gpt-oss-120b`), `KEEP_CALL_AUDIO` (save learner turns to `data/calls/`, only with consent).
 
 **Terminal prototype** (the Day 3-4 script):
 ```bash
@@ -111,8 +151,12 @@ GitHub Actions runs the same checks on every push and pull request.
 ## Project layout
 
 ```
-backend/app/       config.py · asr.py (Whisper + fluency) · llm.py (Gemini/Ollama) · tutor.py · main.py (API)
-web/               index.html: single-page UI, no build step
+backend/app/       config.py · asr.py (Whisper + fluency) · llm.py (Groq/Gemini/Ollama) · tutor.py · main.py (API)
+                   auth.py (checks the Better Auth cookie) · db.py · store.py (30-day memory) · patterns.py
+backend/call/      bot.py (Pipecat call pipeline) · session.py (background feedback) · reminder.py (spoken
+                   repeat reminder) · server.py (WebRTC offer)
+backend/db/        schema.sql: calls, turns, mistakes (Neon)
+frontend/          Next.js (App Router, TS, Tailwind, Better Auth): / = call, /login, /progress, /text
 prototype/         voice_loop.py: terminal version of the whole loop
 scripts/           fetch_yt_clips.py: 30-60 s eval clips from YouTube, licence-tagged
 eval/              compute_wer.py: WER / CER / speed, drafts, exclude
@@ -125,9 +169,14 @@ Full walkthrough: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 ## Roadmap
 
 - [x] Phase 1: voice loop with pre-trained models
-- [ ] Phase 2: eval harness and baselines (WER, grammar correction measured with ERRANT, latency)
+- [x] Step 1: real-time call (Pipecat + Sarvam + Gemini) with background feedback cards
+- [x] Step 2a: after-call summary, accounts (Better Auth), 30-day mistake memory in Neon, /progress, spoken
+      repeat reminder
+- [ ] Step 2b: latency p50/p95 logging, "say it again" drill
+- [ ] Step 3: STT comparison on learner clips (Whisper vs Sarvam vs ElevenLabs): WER + "mistakes kept";
+      needs the 71 draft transcripts checked by ear first
+- [ ] Step 4: pronunciation (Azure Pronunciation Assessment first; intelligibility, not accent)
 - [ ] Phase 3: fine-tune Whisper on Indian-accented and code-switched speech
-- [ ] Phase 4: fine-tune a small LLM (QLoRA) for grammar correction and Hinglish→English
-- [ ] Phase 5: phoneme-level pronunciation scoring (wav2vec2 + GOP)
-- [ ] Phase 6: streaming real-time voice (WebSocket, VAD, streaming TTS)
+- [ ] Phase 4: fine-tune a small LLM (QLoRA) for grammar feedback (replaces `tutor.analyze_turn`)
+- [ ] Phase 5: own phoneme-level pronunciation scoring (wav2vec2 + GOP, L2-ARCTIC / speechocean762)
 - [ ] Phase 7: mobile app, deployment, user testing

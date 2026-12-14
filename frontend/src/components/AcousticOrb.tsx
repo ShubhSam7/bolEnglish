@@ -1,0 +1,141 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+
+import type { AudioLevels } from "@/hooks/useCallSession";
+import type { CallState } from "@/types/bolenglish";
+
+interface Props {
+  state: CallState;
+  getLevels: () => AudioLevels;
+  learnerSpeaking: boolean;
+  learnerPaused: boolean;
+  muted: boolean;
+  size?: number;
+}
+
+const POINTS = 128;
+const TAU = Math.PI * 2;
+const EMERALD = "52, 211, 153";
+const INK = "250, 250, 250";
+
+/**
+ * Hairline ring visualizer driven by real audio levels.
+ *   idle        a still ring
+ *   connecting  a short arc travelling round the ring
+ *   listening   the ring breathes with the learner's mic (emerald while they speak)
+ *   pause       dashed, slowly turning ring while the learner thinks mid-sentence
+ *   thinking    three dots orbiting while the tutor prepares a reply
+ *   speaking    a radial waveform shaped by the tutor's voice
+ */
+export function AcousticOrb({ state, getLevels, learnerSpeaking, learnerPaused, muted, size = 288 }: Props) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  // Props change at human speed; the draw loop reads them from a ref instead of restarting.
+  const live = useRef({ state, getLevels, learnerSpeaking, learnerPaused, muted });
+  useEffect(() => {
+    live.current = { state, getLevels, learnerSpeaking, learnerPaused, muted };
+  });
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext("2d");
+    if (!canvas || !ctx) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = size * dpr;
+    canvas.height = size * dpr;
+    ctx.scale(dpr, dpr);
+
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const c = size / 2;
+    const base = size * 0.3;
+    let mic = 0, tutor = 0, raf = 0;
+
+    const ring = (r: number, color: string, width = 1, dash: number[] = [], rot = 0) => {
+      ctx.save();
+      ctx.translate(c, c);
+      ctx.rotate(rot);
+      ctx.setLineDash(dash);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, TAU);
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    const draw = (now: number) => {
+      const t = reduceMotion ? 0 : now / 1000;
+      const { state, getLevels, learnerSpeaking, learnerPaused, muted } = live.current;
+      const lv = getLevels();
+      mic += (lv.mic - mic) * 0.25;           // smooth so the ring doesn't jitter
+      tutor += (lv.tutor - tutor) * 0.3;
+      ctx.clearRect(0, 0, size, size);
+
+      // Faint outer guide ring is always there: the "instrument" frame.
+      ring(base * 1.42, `rgba(${INK}, 0.05)`);
+
+      if (state === "idle" || state === "ending") {
+        ring(base, `rgba(${INK}, ${state === "ending" ? 0.22 : 0.16})`, 1);
+      } else if (state === "connecting") {
+        ring(base, `rgba(${INK}, 0.08)`);
+        ctx.save();
+        ctx.translate(c, c);
+        ctx.strokeStyle = `rgba(${INK}, 0.7)`;
+        ctx.lineWidth = 1.5;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.arc(0, 0, base, t * 3, t * 3 + 0.7);
+        ctx.stroke();
+        ctx.restore();
+      } else if (state === "thinking") {
+        ring(base, `rgba(${INK}, 0.12)`);
+        for (let i = 0; i < 3; i++) {
+          const a = t * 2.2 + (i * TAU) / 3;
+          ctx.fillStyle = `rgba(${INK}, ${0.75 - i * 0.2})`;
+          ctx.beginPath();
+          ctx.arc(c + Math.cos(a) * base, c + Math.sin(a) * base, 2.4, 0, TAU);
+          ctx.fill();
+        }
+      } else if (state === "speaking") {
+        // Radial waveform: each point pushed out by the tutor's level and a slow travelling wave.
+        const amp = 4 + tutor * base * 0.45;
+        ctx.beginPath();
+        for (let i = 0; i <= POINTS; i++) {
+          const a = (i / POINTS) * TAU;
+          const wave = Math.sin(a * 6 + t * 5) * 0.5 + Math.sin(a * 11 - t * 3.3) * 0.3 + Math.sin(a * 3 + t * 1.7) * 0.2;
+          const r = base + wave * amp;
+          const x = c + Math.cos(a) * r, y = c + Math.sin(a) * r;
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = `rgba(${INK}, 0.85)`;
+        ctx.lineWidth = 1.25;
+        ctx.stroke();
+        ring(base, `rgba(${INK}, 0.08)`);
+      } else {
+        // listening
+        if (learnerSpeaking && learnerPaused) {
+          ring(base, `rgba(${INK}, 0.35)`, 1, [3, 7], t * 0.4);
+        } else if (learnerSpeaking && !muted) {
+          const r = base + mic * base * 0.35;
+          ring(r, `rgba(${EMERALD}, ${0.55 + mic * 0.45})`, 1.5);
+          ring(base, `rgba(${INK}, 0.08)`);
+        } else {
+          const breathe = muted ? 0 : Math.sin(t * 1.6) * 2 + mic * 10;
+          ring(base + breathe, `rgba(${INK}, ${muted ? 0.12 : 0.28})`, 1, muted ? [2, 6] : []);
+        }
+      }
+      raf = requestAnimationFrame(draw);
+    };
+    raf = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(raf);
+  }, [size]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      style={{ width: size, height: size }}
+      role="img"
+      aria-label={`Call visualizer: ${state}`}
+    />
+  );
+}

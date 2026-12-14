@@ -9,3 +9,4 @@ faster-whisper>=1.1
 av<19                    # faster-whisper 1.2.1 passes metadata_errors, which PyAV 19 removed
 jiwer>=3.0
 pydantic>=2.7
+pipecat-ai[webrtc,silero,google,sarvam]==1.18.0   # real-time call (backend/call/); pinned: its API moves fast

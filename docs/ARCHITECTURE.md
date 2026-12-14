@@ -1,6 +1,6 @@
 # BolEnglish: what is in the code
 
-A map of the repository as of December 2026 (Phase 1 done, Phase 2 in progress): what each part
+A map of the repository as of December 2026 (Phase 1 and the real-time call done; STT eval in progress): what each part
 does, how the parts connect, where data goes, and what is deliberately kept off GitHub.
 For setup and commands see the [README](../README.md).
 
@@ -8,16 +8,18 @@ For setup and commands see the [README](../README.md).
 
 | Area | Folder | Status |
 |---|---|---|
-| Tutor app (speech → feedback → spoken reply) | `backend/app/`, `web/`, `prototype/` | Working |
-| LLM layer (Gemini or local Ollama, JSON output) | `backend/app/llm.py` | Working, retries 503/429 |
+| Real-time call: fast reply loop + background feedback | `backend/call/`, `frontend/` (route `/`) | Working; needs Sarvam + Groq keys |
+| Accounts + 30-day learner memory + progress page | `backend/app/{auth,db,store,patterns}.py`, `backend/db/`, `frontend/` (`/login`, `/progress`) | Working; needs Neon (`DATABASE_URL`) + `BETTER_AUTH_SECRET` |
+| Tutor app, text / hold-to-talk (speech → feedback → spoken reply) | `backend/app/`, `frontend/` (route `/text`), `prototype/` | Working |
+| LLM layer (Groq, Gemini or local Ollama, JSON output) | `backend/app/llm.py` | Working, retries 503/429 |
 | Learner-English **text** dataset from YouTube | `ml/youtube_text/` | Working; 25 Tier B utterances so far |
 | Eval **audio** clips from YouTube | `scripts/fetch_yt_clips.py` | Working; 75 clips (61 min) collected locally |
 | ASR scoring (WER / CER / speed) | `eval/compute_wer.py` | Ready; needs human-checked transcripts |
-| Tests, lint, CI | `tests/`, `pyproject.toml`, `.github/workflows/` | 32 tests, ruff, GitHub Actions |
+| Tests, lint, CI | `tests/`, `pyproject.toml`, `.github/workflows/` | 70 tests, ruff, GitHub Actions |
 
 ```mermaid
 flowchart LR
-  mic[Mic / typed text<br>web/index.html] -->|/api/talk, /api/text| main[main.py<br>FastAPI]
+  mic[Mic / typed text<br>frontend /text] -->|/api/talk, /api/text| main[main.py<br>FastAPI]
   main --> asr[asr.py<br>faster-whisper<br>+ fluency metrics]
   main --> tutor[tutor.py<br>prompt + TutorReply schema]
   tutor --> llm[llm.py<br>Gemini or Ollama]
@@ -25,7 +27,7 @@ flowchart LR
   mic -->|browser speech| tts[Spoken reply]
 ```
 
-## 1. The tutor app (`backend/app/`, `web/`, `prototype/`)
+## 1. The tutor app (`backend/app/`, `frontend/`, `prototype/`)
 
 **`config.py`** reads `.env` with a small built-in loader (`KEY=value`, `export KEY=value`, quotes and
 `# comments` are handled; real environment variables win). Settings:
@@ -45,8 +47,10 @@ flowchart LR
 - `transcribe(path)` runs Whisper with a *verbatim prompt* ("Umm, so yesterday I go to office…") that
   nudges it to keep mistakes and fillers instead of tidying them, plus voice-activity detection and
   word timestamps.
-- `fluency_metrics()` turns word timings into words per minute, long pauses (> 0.7 s) and filler counts
-  ("umm", "matlab", "basically", …).
+- `fluency_metrics()` turns word timings into words per minute, long pauses (> 0.7 s), fillers and
+  self-corrections. Hesitations ("umm", "matlab") always count; real words used as fillers ("so",
+  "like", "actually") only at the start of a clause or when doubled. A self-correction is an exact
+  repeat ("the the") or a restart after a cut-off or pause ("I go- I went"), so "I think I can" is not one.
 
 **`llm.py`**: one function, `structured(system, messages, schema)`, that returns a Pydantic object.
 - Provider: Gemini if a key is set, or Ollama when `LLM_PROVIDER=ollama`. No Anthropic code.
@@ -54,13 +58,20 @@ flowchart LR
 - Errors become `LLMError(message, status)` with plain-language messages (bad key, quota, Ollama not
   running, model not pulled, malformed answer).
 
-**`tutor.py`**: the tutoring brain.
+**`tutor.py`**: the tutoring brain, split for the two loops.
+- `reply_prompt(scenario, level, practice)`: system prompt for the **fast loop**. 1-2 spoken sentences,
+  at most one *recast* ("Oh, you *went* to the office?"), never explains grammar, Hindi lifeline,
+  adapts to beginner / intermediate / advanced, and can weave in the learner's recurring mistakes.
+- `analyze_turn(history, text, scenario) -> TurnFeedback`: the **slow loop** and the Phase 4 seam.
+  Mistakes carry `impact` (high = could be misunderstood) and come back ranked; cards show the top
+  `CARD_LIMIT` (2), the report shows all.
 - `SYSTEM_PROMPT` describes a friendly tutor for Hindi speakers and lists typical mistakes ("I am having",
   "since 2 years", missing articles…); explanations are in Roman-script Hinglish.
 - `SCENARIOS`: `free_talk`, `job_interview`, `office`, `restaurant`.
 - `TutorReply` schema: `corrected_sentence`, `natural_version`, `mistakes[]` (original, corrected, type,
   `explanation_hinglish`) and `reply` (the next conversational turn, ending in a question).
-- `get_feedback(history, text, scenario)` is the seam Phase 4 replaces with our own fine-tuned model.
+- `get_feedback(history, text, scenario)`: the original one-call version (feedback + reply), still used
+  by the text page and the terminal prototype.
 
 **`main.py`**: FastAPI server.
 
@@ -70,16 +81,86 @@ flowchart LR
 | `GET /api/scenarios` | Scenario list for the dropdown |
 | `POST /api/talk` | Audio upload → Whisper → tutor; returns transcript, feedback, fluency, timings |
 | `POST /api/text` | Typed text (or Hinglish, "kaise bolun?") → tutor |
-| `/` | Serves `web/` |
+| `POST/PATCH /api/offer` | WebRTC signalling for the call (see 1b); 401 without a valid session |
+| `GET /api/progress` | The signed-in learner's last 30 days: patterns with trends, per-call stats (see 1c) |
 
 Conversations are kept in memory per `session_id` (last 10 turns), so they reset when the server restarts.
 
-**`web/index.html`**: one page, no framework. Hold-to-talk button (MediaRecorder), text box, scenario
-picker; shows your sentence with speaking stats, each mistake with its Hinglish explanation, the natural
-version and the tutor's reply, which the browser reads aloud (`en-IN` voice).
+**`frontend/`** (Next.js 16 App Router, TypeScript, Tailwind v4): the UI. The backend is API-only; in dev,
+`next.config.ts` proxies `/api/*` to FastAPI (CORS also allows `localhost:3000`).
+- `src/types/bolenglish.ts`: every backend contract (REST bodies, `/api/offer`, RTVI data-channel messages,
+  feedback card and summary shapes), written from the Python code.
+- `src/hooks/useCallSession.ts`: a plain `RTCPeerConnection` (mic with echo cancellation, non-trickle ICE,
+  `POST /api/offer`), a `chat` data channel speaking RTVI (sends `client-ready`, `end_call`), tutor audio
+  playback, Web Audio analysers for mic and tutor levels, turn state, captions, cards, summary, `Space`/`C` keys.
+  Tutor captions come from RTVI `bot-tts-text` (what is actually spoken). `bot-transcription` carries only LLM
+  text and would miss the spoken repeat reminder.
+- `src/lib/auth.ts` + `src/app/api/auth/[...all]`: Better Auth (see 1c). `src/proxy.ts` sends signed-out
+  visitors on `/`, `/text`, `/progress` to `/login`.
+- Route `/login`: sign up / sign in. Route `/progress`: recurring mistakes with trend badges (new this week,
+  still frequent, fewer this week, improving) and small per-call charts.
+- Route `/`: `AcousticOrb` (canvas ring driven by real audio levels), `CallDock`, `LiveCaptions` (optional,
+  fixed height), `SessionControls` (scenario, level), `FeedbackSidebar` (collapsed to a telemetry rail during
+  the call; opens with the after-call summary).
+- Route `/text`: text and hold-to-talk turns on `/api/text` and `/api/talk`, browser speech for the reply.
 
 **`prototype/voice_loop.py`**: the same loop in a terminal: record 6 s from the mic (or pass a file),
 print the feedback.
+
+## 1b. The real-time call (`backend/call/`, `frontend/` route `/`)
+
+Two loops, so detailed feedback never slows the conversation:
+
+| | Fast loop (the call) | Slow loop (feedback) |
+|---|---|---|
+| Runs | in the Pipecat pipeline | an `asyncio` task per learner turn |
+| Steps | WebRTC in → Sarvam realtime STT (`verbatim` mode) → end-of-turn → Groq gpt-oss-120b or Gemini Flash-Lite (streamed, `reply_prompt`) → reminder speaker → Sarvam Bulbul TTS → WebRTC out | turn audio → Whisper (`asr.transcribe`: verbatim + word timings + fluency) → `tutor.analyze_turn` → `feedback_card` to the browser |
+| Target | ~1-1.5 s to the first spoken word | a few seconds |
+
+- **`bot.py`**: builds the pipeline `transport.input → AudioTap → STT → user aggregator → LLM →
+  ReminderSpeaker → TTS → transport.output → assistant aggregator`. For a signed-in learner it first loads
+  the last 30 days (`store.learner_history`) into the reply prompt (name, LEARNER HISTORY, practice targets) and
+  creates the `calls` row. After every feedback card the reply model's system prompt is refreshed with
+  MISTAKES SO FAR, so it can answer "what mistakes have I made?", and the card is saved to Neon in the background. End-of-turn is Silero VAD (`VAD_STOP_SECS`) plus the local
+  smart-turn v3 model, with `TURN_STOP_SECS` (3 s) as the longest thinking pause allowed. Sarvam runs with
+  `endpointing="manual"` so our patient turn detection decides, not Sarvam's. Barge-in is on.
+  `AudioTap` copies input audio into a 90 s ring buffer; on `on_user_turn_stopped` the turn is cut out
+  (with 0.6 s pre-roll) and handed to the session. On connect the bot greets first.
+- **`session.py`** (`CallSession`, no Pipecat imports, unit-tested): conversation history, background
+  feedback, and the cards kept for the report. Whisper runs one turn at a time (CPU bound); turn audio is
+  a temp file unless `KEEP_CALL_AUDIO` is on. Errors become a `feedback_error` card and never stop the call.
+- **`reminder.py`**: the spoken repeat reminder. When `CallSession` sees a mistake pattern for the 2nd time
+  (fuzzy match on the model's `rule` name, `patterns.same_pattern`), `ReminderQueue` holds one sentence
+  ("By the way, we say 'for three months', not 'since three months'."). It is armed when the learner's next turn
+  ends, and `ReminderSpeaker` pushes it as a `TTSSpeakFrame` right before that reply. The bot says it itself
+  because the LLM ignored the same request in its prompt (research log R10). Once per pattern per call.
+- **`server.py`**: `POST/PATCH /api/offer` (WebRTC signalling via Pipecat's `SmallWebRTCRequestHandler`),
+  mounted on the main app; Pipecat is imported lazily so tests and the text page don't load it.
+- **Browser side**: `frontend/src/hooks/useCallSession.ts` (see section 1).
+
+Why Whisper again in the slow loop: Sarvam's streaming transcript drives the conversation, but feedback
+needs word timings (fluency) and a transcript that keeps mistakes; `asr.transcribe` gives both and is the
+same code the eval measures.
+
+## 1c. Accounts and memory (`backend/app/auth.py`, `db.py`, `store.py`, `patterns.py`, `backend/db/`)
+
+- **Sign-in** is Better Auth in the Next.js app (`frontend/src/lib/auth.ts`, email + password, 30-day sessions).
+  Its tables (`"user"`, `session`, `account`, `verification`) live in Neon.
+- **`auth.py`**: FastAPI checks the same cookie on its own: the HMAC-SHA256 signature with `BETTER_AUTH_SECRET`
+  first (a forged cookie never reaches the database), then a live row in `session`.
+- **`db.py`**: short-lived psycopg connections to `DATABASE_URL`; `python -m backend.app.db migrate` applies
+  `backend/db/schema.sql` (`calls`, `turns`, `mistakes`, all cascading from `"user"`).
+- **`store.py`**: writes (`create_call`, `save_card` per feedback card, `finish_call` with the summary,
+  `purge_old` = 30-day retention) and reads: `learner_history()` for the tutor at call start, `progress()` for
+  `/progress`. `summarise_mistakes` groups rows into patterns with a trend: `new` (only this week), `improving`
+  (seen before this week, not this week), `still_frequent`, `steady`. The tutor may only describe a pattern as
+  improved when it is marked `improving` (`tutor.history_section` says so explicitly).
+- **`patterns.py`**: when two mistakes are "the same pattern" (same type and a matching rule name, by word subset
+  or Jaccard ≥ 0.6), shared by the call and the 30-day history.
+- **Env:** `frontend/.env.local` is a symlink to the root `.env`, so Next.js and FastAPI read the same
+  `DATABASE_URL` and `BETTER_AUTH_SECRET` (Next.js loads env files only from `frontend/`).
+- **Dashboard (optional):** `BETTER_AUTH_API_KEY` turns on Better Auth's hosted dashboard. It reaches the app
+  only through `ngrok http 3000`, with the tunnel address in `BETTER_AUTH_TRUSTED_ORIGINS`.
 
 ## 2. Learner-English text dataset (`ml/youtube_text/`)
 
@@ -168,11 +249,13 @@ loading isn't counted.
 - YouTube throttles some long videos; the clip fetcher skips them after the timeout.
 - Whisper can invent English on non-English or music audio (for example "Thank you so much for
   watching", or a repeated phrase). The eval set marks such clips `exclude` after a listen.
-- Sessions live in memory; a restart clears them (database planned for Phase 6).
+- Sessions live in memory; a restart clears them (SQLite store planned for Step 2).
+- Pipecat is pinned (1.18.0): its API changes between minor versions. Some Gemini models reject
+  `thinking_level=minimal`, so the call defaults to `low`.
 
 ## 8. Where it goes next
 
-See the README roadmap. In short: finish checking the 75 clip transcripts and record baselines (Phase 2),
-fine-tune Whisper on Indian-accented and code-switched speech (3), train a small grammar-correction model
-with QLoRA and serve it through Ollama (4), pronunciation scoring (5), real-time streaming voice (6),
-deployment and user testing (7).
+See the README roadmap. In short: after-call report, mistake profile and latency logging (Step 2); check the
+71 clip transcripts by ear and compare Whisper, Sarvam and ElevenLabs on them (Step 3); pronunciation with
+Azure, then our own wav2vec2 scorer (Step 4 / Phase 5); then swap in fine-tuned Whisper (Phase 3) and a
+fine-tuned grammar model (Phase 4) behind the same seams.
