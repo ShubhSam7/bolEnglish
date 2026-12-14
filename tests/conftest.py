@@ -18,6 +18,8 @@ def no_real_llm(monkeypatch):
     def _blocked(*args, **kwargs):
         raise AssertionError("A test tried to call the real LLM - patch backend.app.llm.structured")
 
+    # The real routing function, for tests of provider choice/fallback (they patch _groq/_gemini).
+    monkeypatch.setattr(llm, "real_structured", llm.structured, raising=False)
     monkeypatch.setattr(llm, "structured", _blocked)
     monkeypatch.setattr(llm, "_gemini", _blocked)
     monkeypatch.setattr(llm, "_ollama", _blocked)

@@ -35,9 +35,10 @@ TURN_STOP_SECS = float(os.getenv("TURN_STOP_SECS", "3.0"))
 VAD_STOP_SECS = float(os.getenv("VAD_STOP_SECS", "0.4"))
 # Save each learner turn as WAV under data/calls/ (only with the learner's consent).
 KEEP_CALL_AUDIO = os.getenv("KEEP_CALL_AUDIO", "").lower() in ("1", "true", "yes")
-# Gemini 3 thinking for the call's reply model: lower = faster first word. Some models reject
-# "minimal" (e.g. gemini-3.8-flash), so the default is "low".
-GEMINI_THINKING_LEVEL = os.getenv("GEMINI_THINKING_LEVEL", "low")
+# Gemini 3 thinking for the call's reply model: lower = faster first word. "minimal" suits the default
+# Flash-Lite (R12: no thinking tokens, no leaked reasoning in 15 runs). Some models reject it
+# (e.g. gemini-3.8-flash): set "low" if you change GEMINI_CALL_MODEL to one of those.
+GEMINI_THINKING_LEVEL = os.getenv("GEMINI_THINKING_LEVEL", "minimal")
 # Reply model for the call (fast loop). Flash-Lite: lowest latency, and often up when Flash is
 # overloaded. Feedback (slow loop) keeps GEMINI_MODEL with GEMINI_FALLBACK_MODEL on 503.
 GEMINI_CALL_MODEL = os.getenv("GEMINI_CALL_MODEL", "gemini-3.5-flash-lite")

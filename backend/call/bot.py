@@ -21,7 +21,9 @@ from pipecat.audio.turn.smart_turn.local_smart_turn_v3 import LocalSmartTurnAnal
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.audio.vad.vad_analyzer import VADParams
 from pipecat.frames.frames import InputAudioRawFrame, LLMRunFrame, LLMUpdateSettingsFrame
+from pipecat.pipeline.llm_switcher import LLMSwitcher
 from pipecat.pipeline.pipeline import Pipeline
+from pipecat.pipeline.service_switcher import ServiceSwitcherStrategyFailover
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.processors.aggregators.llm_response_universal import (
@@ -38,12 +40,14 @@ from pipecat.turns.user_stop.turn_analyzer_user_turn_stop_strategy import (
     TurnAnalyzerUserTurnStopStrategy,
 )
 from pipecat.turns.user_turn_strategies import UserTurnStrategies, default_user_turn_start_strategies
+from pipecat.utils.errors import ErrorCategory
 from pipecat.workers.runner import WorkerRunner
 
 from backend.app import config, store, tutor
 
 from .reminder import ReminderQueue, make_reminder_speaker
-from .session import AudioRing, CallSession
+from .reply_guard import make_reply_guard
+from .session import AudioRing, CallSession, trim_messages
 
 PRE_ROLL_SECS = 0.6     # turn-start fires a little after speech starts; keep the first word
 GREETING = ("[The call has just connected. Greet the learner warmly in one short sentence and "
@@ -84,18 +88,53 @@ def require_keys() -> None:
         raise RuntimeError(f"Voice call needs {' and '.join(missing)} in .env")
 
 
-def make_reply_llm(system: str):
-    """The fast loop's LLM: short streamed replies. Groq by default (see config.CALL_LLM_PROVIDER)."""
-    if config.CALL_LLM_PROVIDER == "groq":
-        from pipecat.services.groq.llm import GroqLLMService
-        return GroqLLMService(api_key=config.GROQ_API_KEY, settings=GroqLLMService.Settings(
-            model=config.GROQ_MODEL, system_instruction=system, temperature=0.7,
-            max_tokens=400,           # includes the model's reasoning tokens
-            reasoning_effort=config.GROQ_REASONING_EFFORT))
+def _groq_llm(system: str):
+    from pipecat.services.groq.llm import GroqLLMService
+    return GroqLLMService(api_key=config.GROQ_API_KEY, settings=GroqLLMService.Settings(
+        model=config.GROQ_MODEL, system_instruction=system, temperature=0.7,
+        max_tokens=400,           # includes the model's reasoning tokens
+        reasoning_effort=config.GROQ_REASONING_EFFORT))
+
+
+def _gemini_llm(system: str):
     from pipecat.services.google.llm import GoogleLLMService
     return GoogleLLMService(api_key=_gemini_key(), settings=GoogleLLMService.Settings(
-        model=config.GEMINI_CALL_MODEL, system_instruction=system, temperature=0.7, max_tokens=150,
+        model=config.GEMINI_CALL_MODEL, system_instruction=system, temperature=0.7,
+        max_tokens=400,           # thinking counts too: 150 cut a reply to "Oh, you have" (R12)
         thinking=GoogleLLMService.ThinkingConfig(thinking_level=config.GEMINI_THINKING_LEVEL)))
+
+
+def reply_providers() -> list[str]:
+    """Reply models in failover order: the configured one (config.CALL_LLM_PROVIDER) first, then the
+    other one as a backup if its key is set."""
+    keys = {"groq": config.GROQ_API_KEY, "gemini": _gemini_key()}
+    order = [config.CALL_LLM_PROVIDER, *(p for p in keys if p != config.CALL_LLM_PROVIDER)]
+    return [p for p in order if keys.get(p)]
+
+
+def make_reply_llms(system: str) -> list:
+    """The fast loop's LLMs: short streamed replies. Groq by default, Gemini as its backup."""
+    return [{"groq": _groq_llm, "gemini": _gemini_llm}[p](system) for p in reply_providers()]
+
+
+def is_rate_limit(error) -> bool:
+    """A 429 / quota error. Pipecat counts these as recoverable, so its stock failover never switches."""
+    text = str(getattr(error, "error", "")).lower()
+    return (getattr(error, "category", None) in (ErrorCategory.RATE_LIMIT, ErrorCategory.QUOTA)
+            or "429" in text or "rate limit" in text)
+
+
+class FailoverOn429(ServiceSwitcherStrategyFailover):
+    """Switch reply models when the active one is rate limited. Groq's free tier returns 429 once its daily
+    token budget is spent (R11) and stays that way for hours, so the limited model is marked unusable for
+    the rest of the call; the stock failover then moves to the next model in the list."""
+
+    async def handle_error(self, error):
+        failed = error.processor or self.active_service
+        if failed.is_usable and is_rate_limit(error):
+            logger.warning(f"{failed.name} is rate limited; switching the reply model for this call")
+            await failed.set_usable(False)
+        return await super().handle_error(error)
 
 
 def build_call(webrtc_connection, request_data: dict | None = None,
@@ -123,7 +162,8 @@ def build_call(webrtc_connection, request_data: dict | None = None,
         if first_name:
             base_prompt += f"\nThe learner's name is {first_name}."
         base_prompt += tutor.history_section(memory.history)
-    llm_service = make_reply_llm(base_prompt)
+    llms = make_reply_llms(base_prompt)
+    llm_stage = llms[0] if len(llms) == 1 else LLMSwitcher(llms=llms, strategy_type=FailoverOn429)
     tts = SarvamTTSService(
         api_key=config.SARVAM_API_KEY,
         settings=SarvamTTSService.Settings(model=config.SARVAM_TTS_MODEL, voice=config.SARVAM_TTS_VOICE,
@@ -146,8 +186,8 @@ def build_call(webrtc_connection, request_data: dict | None = None,
 
     ring = AudioRing()
     reminders = ReminderQueue()
-    pipeline = Pipeline([transport.input(), AudioTap(ring), stt, user_agg, llm_service,
-                         make_reminder_speaker(reminders), tts, transport.output(), assistant_agg])
+    pipeline = Pipeline([transport.input(), AudioTap(ring), stt, user_agg, llm_stage,
+                         make_reply_guard(), make_reminder_speaker(reminders), tts, transport.output(), assistant_agg])
     worker = PipelineWorker(pipeline, params=PipelineParams(enable_metrics=True,
                                                             enable_usage_metrics=True))
 
@@ -158,8 +198,21 @@ def build_call(webrtc_connection, request_data: dict | None = None,
         return base_prompt + tutor.mistakes_section(session.summary()["top_mistakes"])
 
     async def refresh_system() -> None:
+        # One update per reply model: a switcher delivers updates addressed to a member even while it is
+        # inactive, so the backup already has the current prompt when it takes over.
+        system = compose_system()
         await worker.queue_frames([LLMUpdateSettingsFrame(
-            delta=type(llm_service).Settings(system_instruction=compose_system()), service=llm_service)])
+            delta=type(s).Settings(system_instruction=system), service=s) for s in llms])
+
+    retried = {"turn": False}      # at most one re-run per learner turn after a failover
+
+    if isinstance(llm_stage, LLMSwitcher):
+        @llm_stage.strategy.event_handler("on_service_switched")
+        async def _switched(strategy, service):
+            logger.warning(f"reply model is now {service.name}")
+            if not retried["turn"]:
+                retried["turn"] = True
+                await worker.queue_frames([LLMRunFrame()])   # answer the turn whose reply failed
 
     def background(coro, what: str) -> None:
         """Run DB writes off the call's path; a failed save is logged, never breaks the call."""
@@ -209,11 +262,15 @@ def build_call(webrtc_connection, request_data: dict | None = None,
         pcm, rate = ring.slice(start, end)
         session.on_user_turn(message.content or "", pcm, rate)
         reminders.on_user_turn_end()             # the reply to this turn opens with any queued reminder
+        retried["turn"] = False
         logger.debug(f"user turn ended; reminder armed={reminders.armed}")
 
     @assistant_agg.event_handler("on_assistant_turn_stopped")
     async def _assistant_done(aggregator, message):
         session.add_assistant(message.content or "")
+        trimmed = trim_messages(context.messages)
+        if len(trimmed) < len(context.messages):
+            context.set_messages(trimmed)       # cap tokens per reply (R12)
 
     @worker.rtvi.event_handler("on_client_message")
     async def _client_message(rtvi, message):

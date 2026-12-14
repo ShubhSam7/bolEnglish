@@ -344,6 +344,27 @@ model was told to "say" the first-person correction. A recast-as-"you" rule with
 
 ---
 
+## R12 · 2026-12-15 · Shipping prep, phase 1: token budget, failover, Gemini guards
+
+- **Tokens per 10-turn call (Groq, live):** ~26k = reply 11.1k (42%, prompt 663 → 1,179) + feedback 15.2k (58%,
+  1.4–1.6k per card, 300–550 of it reasoning at `medium`). Free tier 200k/day ≈ **7 ten-turn calls/day**.
+  Feedback reasoning is the bigger lever (not changed yet).
+- **Context cap** (`trim_messages`, last 16 messages): reply prompt levels off at **~1,070 tokens** from reply 9 on
+  (baseline kept growing every turn). Small saving on 10 turns; grows with call length.
+- **Groq → Gemini failover:** `FailoverOn429` + `LLMSwitcher`; a simulated 429 on Groq's first request switched at
+  once, re-ran that turn once, no loop (live, 2 calls). Feedback (`llm.structured`) also retries once on Gemini.
+- **Gemini as reply model** (`gemini_reply_check.py`, 60 direct API runs): 0 leaks, 0 cut-offs at low/minimal ×
+  150/400. Live through Pipecat: one reply cut to "Oh, you have" (142 of 150 tokens spent thinking) and **2/11 empty
+  replies** (0 tokens, no error). Changes: `max_tokens` 150 → 400, thinking `minimal`, `ReplyGuard` (drops
+  reasoning-looking replies; after an empty reply says "Could you say that again?" unless a retry starts within 1 s).
+  Empty-reply cause not investigated further (decision: guard the symptom, no more live debugging).
+- **Gemini backup latency:** 3–10 s to first word vs ~1 s on Groq → with friends, Groq's daily cap would make most
+  calls slow. Groq Dev tier is likely needed to ship.
+- **Seen once:** spoken false correction "we say 'the new design', not 'new design'" (feedback flagged an article the
+  learner had said twice). A wrong card is cheap; a wrong *spoken* reminder isn't. Open.
+
+---
+
 ## Open questions to settle with data
 
 - End-of-turn: real-voice tests at `TURN_STOP_SECS` 3.0 vs 2.0 vs 1.5 → median wait and cut-off count.

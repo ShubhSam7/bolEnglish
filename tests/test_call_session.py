@@ -231,3 +231,16 @@ def test_same_pattern_needs_same_type():
     assert same_pattern(a, m_dict("x", "y", "preposition", rule="for vs since"))
     assert not same_pattern(a, m_dict("x", "y", "tense", rule="since vs for"))
     assert not same_pattern(a, m_dict("x", "y", "preposition", rule="interesting + to, not for"))
+
+
+def test_trim_messages_keeps_recent_turns_and_starts_on_a_user_message():
+    from backend.call.session import trim_messages
+    msgs = [{"role": "user", "content": "greet"}]
+    for i in range(10):
+        msgs += [{"role": "assistant", "content": f"a{i}"}, {"role": "user", "content": f"u{i}"}]
+    assert trim_messages(msgs[:5], keep=16) == msgs[:5]          # short calls untouched
+    out = trim_messages(msgs, keep=6)
+    assert out[0]["role"] == "user" and out[-1] == msgs[-1] and len(out) <= 6
+    sig = object()                                              # provider-specific message stays in place
+    out = trim_messages([*msgs[:-2], sig, *msgs[-2:]], keep=4)
+    assert out == [msgs[-3], sig, *msgs[-2:]]                    # u8, signature, a9, u9

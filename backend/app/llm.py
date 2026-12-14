@@ -11,6 +11,7 @@ import os
 import time
 from typing import TypeVar
 
+from loguru import logger
 from pydantic import BaseModel, ValidationError
 
 from . import config  # noqa: F401  (loads .env before we read settings)
@@ -49,7 +50,14 @@ def structured(system: str, messages: list[dict], schema: type[T]) -> T:
     if p == "ollama":
         return _ollama(system, messages, schema)
     if p == "groq":
-        return _groq(system, messages, schema)
+        try:
+            return _groq(system, messages, schema)
+        except LLMError as e:
+            # Groq's free tier answers 429 once its daily token budget is spent (R11): fall back once.
+            if e.status != 429 or not (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")):
+                raise
+            logger.warning("Groq rate limit (429); feedback falls back to Gemini for this request")
+            return _gemini(system, messages, schema)
     raise LLMError(f"Unknown LLM_PROVIDER '{p}' (use groq, gemini or ollama)", 500)
 
 
@@ -143,10 +151,21 @@ def _groq(system: str, messages: list[dict], schema: type[T]) -> T:
         raise LLMError("Groq rate limit reached - wait a minute.", 429) from e
     except openai.APIError as e:
         raise LLMError(f"Groq error: {e.message}") from e
+    _log_usage("groq", config.GROQ_FEEDBACK_MODEL, resp.usage)
     try:
         return schema.model_validate_json(resp.choices[0].message.content or "")
     except ValidationError as e:
         raise LLMError("The model's answer was malformed. Please try again.") from e
+
+
+def _log_usage(provider: str, model: str, usage) -> None:
+    """Token use per feedback request, so a call's share of a daily quota can be measured (R12)."""
+    if usage is None:
+        return
+    details = getattr(usage, "completion_tokens_details", None)
+    reasoning = getattr(details, "reasoning_tokens", None) if details else None
+    logger.debug(f"feedback tokens [{provider} {model}]: prompt={usage.prompt_tokens} "
+                 f"completion={usage.completion_tokens} reasoning={reasoning} total={usage.total_tokens}")
 
 
 # ---------- Ollama (local) ----------

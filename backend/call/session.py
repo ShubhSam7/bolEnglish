@@ -42,6 +42,26 @@ def write_wav(path: str, pcm: bytes, sample_rate: int) -> None:
 
 
 
+REPLY_CONTEXT_MESSAGES = 16   # the reply model sees the last 8 exchanges; its system prompt has the rest
+
+
+def trim_messages(messages: list, keep: int = REPLY_CONTEXT_MESSAGES) -> list:
+    """The last `keep` messages of the call's LLM context, starting on a learner (user) message.
+
+    Every reply resends the whole context, so an untrimmed 30-turn call pays for 30 turns on each
+    sentence (R12). MISTAKES SO FAR and LEARNER HISTORY live in the system prompt, so dropping old
+    turns loses nothing the tutor needs. Gemini requires the history to open with a user turn.
+    Non-dict entries (provider-specific messages, e.g. Gemini thought signatures) are kept in place.
+    """
+    if len(messages) <= keep:
+        return messages
+    tail = messages[-keep:]
+    for i, m in enumerate(tail):
+        if isinstance(m, dict) and m.get("role") == "user":
+            return tail[i:]
+    return messages[-1:]
+
+
 class AudioRing:
     """The last `max_secs` of 16-bit mono input audio, so a turn can be cut out by time."""
 

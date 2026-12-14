@@ -88,3 +88,36 @@ def test_reply_prompt_recasts_as_you_and_never_invents_improvement():
     p = tutor.reply_prompt()
     assert 'as "you"' in p and "you've been learning English for three months" in p
     assert 'marks that mistake "improving"' in p and "too early to tell" in p
+
+
+def test_structured_falls_back_to_gemini_once_on_groq_429(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "groq")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    used = []
+
+    def groq_429(system, messages, schema):
+        used.append("groq")
+        raise llm.LLMError("Groq rate limit reached - wait a minute.", 429)
+
+    def gemini_ok(system, messages, schema):
+        used.append("gemini")
+        return TurnFeedback(corrected_sentence="c", natural_version="n", mistakes=[])
+
+    monkeypatch.setattr(llm, "_groq", groq_429)
+    monkeypatch.setattr(llm, "_gemini", gemini_ok)
+    assert llm.real_structured("s", [{"role": "user", "content": "hi"}], TurnFeedback).corrected_sentence == "c"
+    assert used == ["groq", "gemini"]
+
+
+def test_structured_raises_groq_errors_that_are_not_rate_limits(monkeypatch):
+    import pytest
+    monkeypatch.setenv("LLM_PROVIDER", "groq")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr(llm, "_groq", lambda *a: (_ for _ in ()).throw(llm.LLMError("bad key", 500)))
+    monkeypatch.setattr(llm, "_gemini", lambda *a: (_ for _ in ()).throw(AssertionError("no fallback")))
+    with pytest.raises(llm.LLMError, match="bad key"):
+        llm.real_structured("s", [{"role": "user", "content": "hi"}], TurnFeedback)
+    monkeypatch.delenv("GEMINI_API_KEY")
+    monkeypatch.setattr(llm, "_groq", lambda *a: (_ for _ in ()).throw(llm.LLMError("rate", 429)))
+    with pytest.raises(llm.LLMError, match="rate"):                  # no Gemini key: nothing to fall back to
+        llm.real_structured("s", [{"role": "user", "content": "hi"}], TurnFeedback)

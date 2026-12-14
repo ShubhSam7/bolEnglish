@@ -15,7 +15,7 @@ For setup and commands see the [README](../README.md).
 | Learner-English **text** dataset from YouTube | `ml/youtube_text/` | Working; 25 Tier B utterances so far |
 | Eval **audio** clips from YouTube | `scripts/fetch_yt_clips.py` | Working; 75 clips (61 min) collected locally |
 | ASR scoring (WER / CER / speed) | `eval/compute_wer.py` | Ready; needs human-checked transcripts |
-| Tests, lint, CI | `tests/`, `pyproject.toml`, `.github/workflows/` | 70 tests, ruff, GitHub Actions |
+| Tests, lint, CI | `tests/`, `pyproject.toml`, `.github/workflows/` | 86 tests, ruff, GitHub Actions |
 
 ```mermaid
 flowchart LR
@@ -118,7 +118,7 @@ Two loops, so detailed feedback never slows the conversation:
 | Target | ~1-1.5 s to the first spoken word | a few seconds |
 
 - **`bot.py`**: builds the pipeline `transport.input → AudioTap → STT → user aggregator → LLM →
-  ReminderSpeaker → TTS → transport.output → assistant aggregator`. For a signed-in learner it first loads
+  ReplyGuard → ReminderSpeaker → TTS → transport.output → assistant aggregator`. For a signed-in learner it first loads
   the last 30 days (`store.learner_history`) into the reply prompt (name, LEARNER HISTORY, practice targets) and
   creates the `calls` row. After every feedback card the reply model's system prompt is refreshed with
   MISTAKES SO FAR, so it can answer "what mistakes have I made?", and the card is saved to Neon in the background. End-of-turn is Silero VAD (`VAD_STOP_SECS`) plus the local
@@ -134,6 +134,7 @@ Two loops, so detailed feedback never slows the conversation:
   ("By the way, we say 'for three months', not 'since three months'."). It is armed when the learner's next turn
   ends, and `ReminderSpeaker` pushes it as a `TTSSpeakFrame` right before that reply. The bot says it itself
   because the LLM ignored the same request in its prompt (research log R10). Once per pattern per call.
+- **Reply-model safety:** `make_reply_llms` puts the configured model first and the other one (if its key is set) behind it in an `LLMSwitcher`; `FailoverOn429` switches for the rest of the call when the active one is rate limited and re-runs that turn once. `reply_guard.py` (`ReplyGuard`, between LLM and reminder speaker) drops replies that read like the model's reasoning and asks the learner to repeat after an empty reply. `trim_messages` keeps the reply context to the last 16 messages (R12).
 - **`server.py`**: `POST/PATCH /api/offer` (WebRTC signalling via Pipecat's `SmallWebRTCRequestHandler`),
   mounted on the main app; Pipecat is imported lazily so tests and the text page don't load it.
 - **Browser side**: `frontend/src/hooks/useCallSession.ts` (see section 1).
