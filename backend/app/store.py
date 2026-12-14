@@ -52,10 +52,11 @@ def save_card(call_id: str, user_id: str, card: dict) -> None:
         conn.execute("update calls set turns = turns + 1 where id = %s", (call_id,))
 
 
-def finish_call(call_id: str, summary: dict | None) -> None:
+def finish_call(call_id: str, summary: dict | None, latency: dict | None = None) -> None:
     with db.connect() as conn:
-        conn.execute("update calls set ended_at = coalesce(ended_at, now()), summary = coalesce(%s, summary) "
-                     "where id = %s", (json.dumps(summary) if summary else None, call_id))
+        conn.execute("update calls set ended_at = coalesce(ended_at, now()), summary = coalesce(%s, summary), "
+                     "latency = coalesce(%s, latency) where id = %s",
+                     (json.dumps(summary) if summary else None, json.dumps(latency) if latency else None, call_id))
 
 
 # ---------------------------------------------------------------- pure summaries

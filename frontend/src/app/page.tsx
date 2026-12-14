@@ -7,6 +7,7 @@ import { CallDock } from "@/components/CallDock";
 import { FeedbackSidebar, type Telemetry } from "@/components/FeedbackSidebar";
 import { LiveCaptions } from "@/components/LiveCaptions";
 import { SessionControls } from "@/components/SessionControls";
+import { StuckHint } from "@/components/StuckHint";
 import { useMediaQuery } from "@/hooks/useBrowserState";
 import { useCallSession } from "@/hooks/useCallSession";
 import { getScenarios } from "@/lib/api";
@@ -97,7 +98,10 @@ export default function CallPage() {
             <CallTimer startedAt={call.startedAt} />
             <p className={`h-5 text-sm text-rose-300/90 ${error ? "" : "invisible"}`} role="alert">{error}</p>
           </div>
-          <div className="mt-4 w-full flex justify-center">
+          <div className="mt-2 w-full">
+            <StuckHint state={call.state} learnerSpeaking={call.learnerSpeaking} />
+          </div>
+          <div className="mt-2 w-full flex justify-center">
             <LiveCaptions lines={call.captions} visible={call.captionsOn} />
           </div>
         </div>

@@ -21,6 +21,7 @@ from pipecat.audio.turn.smart_turn.local_smart_turn_v3 import LocalSmartTurnAnal
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.audio.vad.vad_analyzer import VADParams
 from pipecat.frames.frames import InputAudioRawFrame, LLMRunFrame, LLMUpdateSettingsFrame
+from pipecat.observers.user_bot_latency_observer import UserBotLatencyObserver
 from pipecat.pipeline.llm_switcher import LLMSwitcher
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.service_switcher import ServiceSwitcherStrategyFailover
@@ -45,6 +46,7 @@ from pipecat.workers.runner import WorkerRunner
 
 from backend.app import config, store, tutor
 
+from .latency import latency_record, latency_summary
 from .reminder import ReminderQueue, make_reminder_speaker
 from .reply_guard import make_reply_guard
 from .session import AudioRing, CallSession, trim_messages
@@ -186,16 +188,19 @@ def build_call(webrtc_connection, request_data: dict | None = None,
 
     ring = AudioRing()
     reminders = ReminderQueue()
+    speaker = make_reminder_speaker(reminders, on_drill_change=lambda: refresh_system())
     pipeline = Pipeline([transport.input(), AudioTap(ring), stt, user_agg, llm_stage,
-                         make_reply_guard(), make_reminder_speaker(reminders), tts, transport.output(), assistant_agg])
+                         make_reply_guard(), speaker, tts, transport.output(), assistant_agg])
+    latency_observer = UserBotLatencyObserver()      # per-turn breakdown (needs enable_metrics)
     worker = PipelineWorker(pipeline, params=PipelineParams(enable_metrics=True,
-                                                            enable_usage_metrics=True))
+                                                            enable_usage_metrics=True),
+                            observers=[latency_observer])
 
     # The reply model's system prompt = base + this call's mistakes so far, refreshed after every
     # feedback card, so it can answer "what mistakes have I made?". Repeat reminders are NOT left to
     # the model (it ignored them, R10): the bot speaks them itself, see reminder.py.
     def compose_system() -> str:
-        return base_prompt + tutor.mistakes_section(session.summary()["top_mistakes"])
+        return tutor.call_system_prompt(base_prompt, session.summary()["top_mistakes"], reminders.drill)
 
     async def refresh_system() -> None:
         # One update per reply model: a switcher delivers updates addressed to a member even while it is
@@ -240,7 +245,8 @@ def build_call(webrtc_connection, request_data: dict | None = None,
             return
         saved["done"] = True
         await session.drain(timeout=15)
-        await asyncio.to_thread(store.finish_call, memory.call_id, session.summary())
+        await asyncio.to_thread(store.finish_call, memory.call_id, session.summary(),
+                                latency_summary(session.latencies))
 
     async def on_repeat(m: dict) -> None:
         """The learner made this mistake again: the tutor says the right form once, before its next reply."""
@@ -250,6 +256,14 @@ def build_call(webrtc_connection, request_data: dict | None = None,
     session = CallSession(send=send, on_repeat=on_repeat, scenario=scenario, level=level,
                           keep_audio=config.KEEP_CALL_AUDIO)
     turn_start = {"t": None}
+
+    @latency_observer.event_handler("on_latency_breakdown")
+    async def _latency(observer, breakdown):
+        record = latency_record(session._turn_no, breakdown)
+        if record:
+            session.latencies.append(record)
+            logger.info(f"latency turn {record['turn']}: {record['total_ms']} ms "
+                        f"(eot {record['eot_ms']}, llm {record['llm_ttfb_ms']}, tts {record['tts_ttfb_ms']})")
 
     @user_agg.event_handler("on_user_turn_started")
     async def _turn_started(aggregator, strategy):

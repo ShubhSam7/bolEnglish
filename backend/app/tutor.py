@@ -198,6 +198,21 @@ def mistakes_section(top: list[dict], max_items: int = 8) -> str:
     return "\n\nMISTAKES SO FAR IN THIS CALL (most important first):\n" + "\n".join(lines)
 
 
+def drill_section(phrase: str | None) -> str:
+    """One reply's instruction after the tutor asked the learner to say a corrected phrase (reminder.py)."""
+    if not phrase:
+        return ""
+    return (f"\n\nDRILL: you just asked the learner to say \"{phrase}\" once. In this reply only: if their last "
+            f"sentence says it (or nearly), praise them in two to four words (\"Perfect!\", \"Yes, exactly!\"), then "
+            f"carry on with the conversation; if not, say \"{phrase}\" once more yourself, kindly, and carry on. "
+            "Never ask them to repeat it again.")
+
+
+def call_system_prompt(base: str, top_mistakes: list[dict], drill: str | None = None) -> str:
+    """The reply model's system prompt during a call: base + MISTAKES SO FAR + the DRILL section if one is on."""
+    return base + mistakes_section(top_mistakes) + drill_section(drill)
+
+
 def rank_mistakes(mistakes: list[Mistake]) -> list[Mistake]:
     """Most harmful to understanding first; stable for equal impact."""
     return sorted(mistakes, key=lambda m: IMPACT_RANK.get(m.impact, 1))

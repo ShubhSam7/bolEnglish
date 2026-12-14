@@ -97,6 +97,7 @@ class CallSession:
     _turn_no: int = 0
     mistake_counts: dict[str, int] = field(default_factory=dict)
     nudged: list[dict] = field(default_factory=list)
+    latencies: list[dict] = field(default_factory=list)   # per learner turn, see latency.py
     _patterns: list[tuple[str, dict]] = field(default_factory=list)   # (key, first mistake seen)
 
     def pattern_key(self, m: dict) -> str:

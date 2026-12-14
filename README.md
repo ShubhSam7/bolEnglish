@@ -173,7 +173,7 @@ Full walkthrough: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - [x] Step 1: real-time call (Pipecat + Sarvam + Gemini) with background feedback cards
 - [x] Step 2a: after-call summary, accounts (Better Auth), 30-day mistake memory in Neon, /progress, spoken
       repeat reminder
-- [ ] Step 2b: latency p50/p95 logging, "say it again" drill
+- [x] Step 2b: per-turn latency p50/p95 (`calls.latency`), "say it again" drill, "Stuck?" hint for beginners
 - [ ] Step 3: STT comparison on learner clips (Whisper vs Sarvam vs ElevenLabs): WER + "mistakes kept";
       needs the 71 draft transcripts checked by ear first
 - [ ] Step 4: pronunciation (Azure Pronunciation Assessment first; intelligibility, not accent)

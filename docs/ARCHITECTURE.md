@@ -15,7 +15,7 @@ For setup and commands see the [README](../README.md).
 | Learner-English **text** dataset from YouTube | `ml/youtube_text/` | Working; 25 Tier B utterances so far |
 | Eval **audio** clips from YouTube | `scripts/fetch_yt_clips.py` | Working; 75 clips (61 min) collected locally |
 | ASR scoring (WER / CER / speed) | `eval/compute_wer.py` | Ready; needs human-checked transcripts |
-| Tests, lint, CI | `tests/`, `pyproject.toml`, `.github/workflows/` | 95 tests, ruff, GitHub Actions |
+| Tests, lint, CI | `tests/`, `pyproject.toml`, `.github/workflows/` | 102 tests, ruff, GitHub Actions |
 
 ```mermaid
 flowchart LR
@@ -101,6 +101,8 @@ Conversations are kept in memory per `session_id` (last 10 turns), so they reset
   text and would miss the spoken repeat reminder.
 - `src/lib/auth.ts` + `src/app/api/auth/[...all]`: Better Auth (see 1c). `src/proxy.ts` sends signed-out
   visitors on `/`, `/text`, `/progress` to `/login`.
+- `StuckHint` (route `/`): after 7 s of silence on the learner's turn, a pill "Stuck? Just ask: 'Isko English
+  mein kya bolte hain?'" (click for two more examples; dismissible for good).
 - Route `/login`: sign up / sign in. Route `/progress`: recurring mistakes with trend badges (new this week,
   still frequent, fewer this week, improving) and small per-call charts.
 - Route `/`: `AcousticOrb` (canvas ring driven by real audio levels), `CallDock`, `LiveCaptions` (optional,
@@ -133,6 +135,12 @@ Two loops, so detailed feedback never slows the conversation:
 - **`session.py`** (`CallSession`, no Pipecat imports, unit-tested): conversation history, background
   feedback, and the cards kept for the report. Whisper runs one turn at a time (CPU bound); turn audio is
   a temp file unless `KEEP_CALL_AUDIO` is on. Errors become a `feedback_error` card and never stop the call.
+- **`latency.py`**: Pipecat's `UserBotLatencyObserver` reports each learner turn (silence → tutor's first sound,
+  with end-of-turn wait and STT/LLM/TTS first-byte times); per-turn records plus p50/p95 go to `calls.latency`
+  (jsonb) when the call ends. `.claude/research/scripts/latency_report.py` prints p50/p95 over recent calls.
+- **Drill ("say it again")**: the repeat reminder ends with "Can you say it once?"; the model's own reply in that
+  turn is not spoken, and the next reply gets a one-time DRILL section (`tutor.drill_section`): praise briefly if
+  they said it, else model it once more, then carry on.
 - **`reminder.py`**: the spoken repeat reminder. When `CallSession` sees a mistake pattern for the 2nd time
   (fuzzy match on the model's `rule` name, `patterns.same_pattern`), `ReminderQueue` holds one sentence
   ("By the way, we say 'for three months', not 'since three months'."). It is armed when the learner's next turn

@@ -13,6 +13,8 @@ create table if not exists calls (
   summary     jsonb
 );
 create index if not exists calls_user_started on calls (user_id, started_at desc);
+-- Per-turn latency (learner silent -> tutor's first sound) with p50/p95; see backend/call/latency.py.
+alter table calls add column if not exists latency jsonb;
 
 -- One row per analysed learner turn (a feedback card).
 create table if not exists turns (

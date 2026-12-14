@@ -121,3 +121,14 @@ def test_structured_raises_groq_errors_that_are_not_rate_limits(monkeypatch):
     monkeypatch.setattr(llm, "_groq", lambda *a: (_ for _ in ()).throw(llm.LLMError("rate", 429)))
     with pytest.raises(llm.LLMError, match="rate"):                  # no Gemini key: nothing to fall back to
         llm.real_structured("s", [{"role": "user", "content": "hi"}], TurnFeedback)
+
+
+def test_call_system_prompt_adds_the_drill_section_only_while_a_drill_is_on():
+    base = tutor.reply_prompt()
+    top = [{"original": "since two years", "corrected": "for two years", "type": "preposition", "count": 2}]
+    plain = tutor.call_system_prompt(base, top)
+    assert plain == base + tutor.mistakes_section(top) and "DRILL" not in plain
+    drilled = tutor.call_system_prompt(base, top, "for three months")
+    assert drilled.startswith(plain) and "DRILL" in drilled
+    assert '"for three months"' in drilled and "Never ask them to repeat it again" in drilled
+    assert tutor.drill_section(None) == ""
