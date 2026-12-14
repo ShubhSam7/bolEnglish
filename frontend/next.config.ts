@@ -1,3 +1,5 @@
+import path from "node:path";
+
 import type { NextConfig } from "next";
 
 // Env: frontend/.env.local is a symlink to the repo's root .env (DATABASE_URL, BETTER_AUTH_SECRET, ...),
@@ -18,6 +20,9 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {
+    // Pin the workspace root to this folder: otherwise Turbopack may infer the repo root and write build
+    // files to a stray .next outside frontend/.
+    root: path.join(__dirname),
     rules: {
       "*.css": {
         loaders: ["@tailwindcss/turbopack"],
