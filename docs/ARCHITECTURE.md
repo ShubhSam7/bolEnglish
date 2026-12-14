@@ -15,12 +15,12 @@ For setup and commands see the [README](../README.md).
 | Learner-English **text** dataset from YouTube | `ml/youtube_text/` | Working; 25 Tier B utterances so far |
 | Eval **audio** clips from YouTube | `scripts/fetch_yt_clips.py` | Working; 75 clips (61 min) collected locally |
 | ASR scoring (WER / CER / speed) | `eval/compute_wer.py` | Ready; needs human-checked transcripts |
-| Tests, lint, CI | `tests/`, `pyproject.toml`, `.github/workflows/` | 86 tests, ruff, GitHub Actions |
+| Tests, lint, CI | `tests/`, `pyproject.toml`, `.github/workflows/` | 95 tests, ruff, GitHub Actions |
 
 ```mermaid
 flowchart LR
   mic[Mic / typed text<br>frontend /text] -->|/api/talk, /api/text| main[main.py<br>FastAPI]
-  main --> asr[asr.py<br>faster-whisper<br>+ fluency metrics]
+  main --> asr[asr.py<br>ElevenLabs Scribe or faster-whisper<br>+ fluency metrics]
   main --> tutor[tutor.py<br>prompt + TutorReply schema]
   tutor --> llm[llm.py<br>Gemini or Ollama]
   main -->|corrections, natural version,<br>reply| mic
@@ -42,12 +42,16 @@ flowchart LR
 | `WHISPER_DEVICE` / `WHISPER_COMPUTE_TYPE` | `cpu` / `int8` | faster-whisper runtime |
 | `ASR_LANGUAGE` | `en` | `en` keeps Hinglish in Roman script; empty = auto-detect |
 
-**`asr.py`**: speech to text with faster-whisper.
-- `get_model()` loads Whisper once (cached).
-- `transcribe(path)` runs Whisper with a *verbatim prompt* ("Umm, so yesterday I go to office…") that
+**`asr.py`**: speech to text for learner turns.
+- `transcribe(path)` uses **ElevenLabs Scribe** (`scribe_v3`, verbatim by default, word timings, ~1.5 s) when
+  `ELEVENLABS_API_KEY` is set (`FEEDBACK_STT=auto|scribe|whisper`). Any Scribe failure (bad key, quota,
+  timeout) falls back to Whisper for that turn, warned once. `parse_scribe` keeps only `type == "word"` items.
+- `get_model()` loads Whisper once (cached), importing faster-whisper only then, so a Scribe-only server never
+  loads it.
+- `transcribe_whisper(path)` runs Whisper with a *verbatim prompt* ("Umm, so yesterday I go to office…") that
   nudges it to keep mistakes and fillers instead of tidying them, plus voice-activity detection and
   word timestamps.
-- `fluency_metrics()` turns word timings into words per minute, long pauses (> 0.7 s), fillers and
+- `fluency_from_words()` (fed by Scribe words or, via `fluency_metrics()`, Whisper segments) turns word timings into words per minute, long pauses (> 0.7 s), fillers and
   self-corrections. Hesitations ("umm", "matlab") always count; real words used as fillers ("so",
   "like", "actually") only at the start of a clause or when doubled. A self-correction is an exact
   repeat ("the the") or a restart after a cut-off or pause ("I go- I went"), so "I think I can" is not one.
@@ -139,9 +143,9 @@ Two loops, so detailed feedback never slows the conversation:
   mounted on the main app; Pipecat is imported lazily so tests and the text page don't load it.
 - **Browser side**: `frontend/src/hooks/useCallSession.ts` (see section 1).
 
-Why Whisper again in the slow loop: Sarvam's streaming transcript drives the conversation, but feedback
-needs word timings (fluency) and a transcript that keeps mistakes; `asr.transcribe` gives both and is the
-same code the eval measures.
+Why transcribe again in the slow loop: Sarvam's streaming transcript drives the conversation, but it drops
+mistake words ("Since three months" → "Three months", R8). Feedback needs a transcript that keeps mistakes plus
+word timings for fluency; `asr.transcribe` (Scribe, Whisper as fallback) gives both.
 
 ## 1c. Accounts and memory (`backend/app/auth.py`, `db.py`, `store.py`, `patterns.py`, `backend/db/`)
 

@@ -28,3 +28,6 @@ def no_real_llm(monkeypatch):
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.delenv("LLM_PROVIDER", raising=False)
+    # No ElevenLabs calls either: tests that need Scribe set a fake key and patch httpx themselves.
+    from backend.app import config
+    monkeypatch.setattr(config, "ELEVENLABS_API_KEY", "")

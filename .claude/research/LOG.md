@@ -360,6 +360,10 @@ model was told to "say" the first-person correction. A recast-as-"you" rule with
   Empty-reply cause not investigated further (decision: guard the symptom, no more live debugging).
 - **Gemini backup latency:** 3–10 s to first word vs ~1 s on Groq → with friends, Groq's daily cap would make most
   calls slow. Groq Dev tier is likely needed to ship.
+- **Feedback STT → ElevenLabs Scribe** (phase 2): one check, `scribe_v3` → 200 in 1.45 s, "Since three months, I am
+  learning English for my job." (kept "Since", which Sarvam drops). Default `scribe_v3`; Whisper is the fallback
+  per turn; faster-whisper now imported lazily. Credits per call: read from the ElevenLabs dashboard (key can't
+  call `/v1/user`).
 - **Seen once:** spoken false correction "we say 'the new design', not 'new design'" (feedback flagged an article the
   learner had said twice). A wrong card is cheap; a wrong *spoken* reminder isn't. Open.
 

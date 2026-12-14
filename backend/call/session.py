@@ -238,8 +238,10 @@ class CallSession:
         }
 
     async def warm_up(self) -> None:
-        """Load Whisper in the background when the call connects, so the first card isn't slow."""
-        await asyncio.to_thread(asr.get_model)
+        """Load Whisper in the background when the call connects, so the first card isn't slow.
+        Nothing to load when feedback uses Scribe (Whisper then loads only if Scribe fails)."""
+        if asr.engine() == "whisper":
+            await asyncio.to_thread(asr.get_model)
 
     async def drain(self, timeout: float = 30.0) -> None:
         """Wait for feedback still running (e.g. before building the report)."""

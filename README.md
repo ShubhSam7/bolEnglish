@@ -14,7 +14,7 @@ FAST LOOP (the call, ~1-1.5 s)
       ─► Groq gpt-oss-120b, or Gemini Flash-Lite (streamed, 1-2 sentences, at most one gentle recast)
       ─► Sarvam TTS ─► speaker
 SLOW LOOP (background, a few seconds, never delays the call)
-  turn audio ─► Whisper (verbatim + word timings) ─► fluency metrics
+  turn audio ─► ElevenLabs Scribe, or local Whisper (verbatim + word timings) ─► fluency metrics
              └► feedback JSON (Groq or Gemini: ranked mistakes, Hinglish explanations)
                  ─► saved to Neon ─► a mistake repeated in the call: the bot says
                     "By the way, we say 'X', not 'Y'." before its next reply
@@ -30,7 +30,8 @@ pip install -r requirements.txt
 cp .env.example .env        # then add GEMINI_API_KEY (free at aistudio.google.com)
 ```
 You need `ffmpeg` installed (`sudo apt install ffmpeg` / `brew install ffmpeg`).
-The first run downloads the Whisper model (~460 MB for `small`).
+Feedback transcription uses ElevenLabs Scribe when `ELEVENLABS_API_KEY` is set (no model download). Without
+it, or when a Scribe request fails, local Whisper is used; its first run downloads the model (~460 MB for `small`).
 
 ### Accounts and memory (Neon + Better Auth)
 
@@ -151,7 +152,7 @@ GitHub Actions runs the same checks on every push and pull request.
 ## Project layout
 
 ```
-backend/app/       config.py · asr.py (Whisper + fluency) · llm.py (Groq/Gemini/Ollama) · tutor.py · main.py (API)
+backend/app/       config.py · asr.py (Scribe/Whisper + fluency) · llm.py (Groq/Gemini/Ollama) · tutor.py · main.py (API)
                    auth.py (checks the Better Auth cookie) · db.py · store.py (30-day memory) · patterns.py
 backend/call/      bot.py (Pipecat call pipeline) · session.py (background feedback) · reminder.py (spoken
                    repeat reminder) · server.py (WebRTC offer)

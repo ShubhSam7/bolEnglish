@@ -21,6 +21,14 @@ WHISPER_COMPUTE_TYPE = os.getenv("WHISPER_COMPUTE_TYPE", "int8")
 # "en" keeps Hinglish in Roman script ("mujhe kal leave chahiye"). Empty = auto-detect.
 ASR_LANGUAGE = os.getenv("ASR_LANGUAGE", "en") or None
 
+# ---- Speech-to-text for feedback (the slow loop and /api/talk), see asr.py ----
+# auto = ElevenLabs Scribe when ELEVENLABS_API_KEY is set, else local Whisper; or force scribe / whisper.
+FEEDBACK_STT = os.getenv("FEEDBACK_STT", "auto").lower()
+ELEVENLABS_API_KEY = os.getenv("ELEVENLABS_API_KEY", "")
+# scribe_v3: accepted and verbatim ("Since three months…" kept) in R12; scribe_v2 also works.
+ELEVENLABS_STT_MODEL = os.getenv("ELEVENLABS_STT_MODEL", "scribe_v3")
+SCRIBE_TIMEOUT_SECS = float(os.getenv("SCRIBE_TIMEOUT_SECS", "15"))
+
 # ---- Real-time call (backend/call/) ----
 SARVAM_API_KEY = os.getenv("SARVAM_API_KEY", "")
 # Sarvam realtime STT: "verbatim" keeps fillers and learner mistakes; "transcribe" tidies them.
