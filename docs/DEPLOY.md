@@ -77,6 +77,13 @@ and rewrites every other `/api/*` to `BACKEND_URL` (Railway), so cookies and COR
   value as Railway: FastAPI verifies the cookie Next.js signs), `BETTER_AUTH_URL=https://<app>.vercel.app`,
   `BACKEND_URL=https://<api>.up.railway.app` (read at build time, so set it before deploying).
 - Railway is a paid service after its trial credit; the backend is one always-on container.
+- **Gotchas met on the first deploy (2026-12-15):** Railway ignored `railway.json` and auto-detected plain Python
+  (no start command); the service variable `RAILWAY_DOCKERFILE_PATH=Dockerfile.backend` fixes it. A Vercel
+  project created from the CLI defaulted to the "Other" preset and served 404s; `frontend/vercel.json` pins
+  `"framework": "nextjs"`. `psycopg` was missing from `requirements.txt` (installed by hand locally).
+- **Live:** frontend https://bolenglish-snowy.vercel.app, backend https://api-production-e1443b8a.up.railway.app
+  (`ALLOWED_ORIGINS` and `BETTER_AUTH_URL` set to the Vercel URL). Redeploy: `railway up --service api` from
+  the repo root; `vercel deploy --prod` from `frontend/`.
 
 ## Path B: your Mac + a tunnel (quick test, no server)
 
