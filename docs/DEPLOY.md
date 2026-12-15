@@ -61,6 +61,23 @@ Any small VM (2 vCPU / 4 GB is plenty without Whisper) with a public IP and a do
 The images haven't been built yet; the first `docker compose up --build` is their first real test. If the
 Next.js build fails for want of env at build time, pass the needed vars as build args.
 
+## Path C: frontend on Vercel, backend on Railway
+
+The browser only ever talks to the Vercel domain: `next.config.ts` keeps `/api/auth/*` on Next.js (Better Auth)
+and rewrites every other `/api/*` to `BACKEND_URL` (Railway), so cookies and CORS need nothing extra.
+
+- **TURN is mandatory, over TCP/TLS.** Railway exposes HTTP/TCP only, no inbound UDP, so no direct WebRTC path
+  exists. Both sides relay through TURN (the backend uses the same `/api/ice` list), so give a TCP or TLS URL,
+  e.g. `TURN_URL=turns:relay.example.com:443?transport=tcp,turn:relay.example.com:443?transport=tcp`.
+- **Railway (backend):** deploy from the repo root; `railway.json` builds `Dockerfile.backend` and health-checks
+  `/api/health`; the container listens on Railway's `$PORT`. Env: `DATABASE_URL`, `BETTER_AUTH_SECRET`,
+  `SARVAM_API_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY`, `ELEVENLABS_API_KEY`, `TURN_URL`, `TURN_USERNAME`,
+  `TURN_CREDENTIAL`. Then `railway up` and `railway domain` for the `https://….up.railway.app` URL.
+- **Vercel (frontend):** project Root Directory `frontend`. Env: `DATABASE_URL`, `BETTER_AUTH_SECRET` (the same
+  value as Railway: FastAPI verifies the cookie Next.js signs), `BETTER_AUTH_URL=https://<app>.vercel.app`,
+  `BACKEND_URL=https://<api>.up.railway.app` (read at build time, so set it before deploying).
+- Railway is a paid service after its trial credit; the backend is one always-on container.
+
 ## Path B: your Mac + a tunnel (quick test, no server)
 
 Free, but the Mac must stay awake and online during calls.

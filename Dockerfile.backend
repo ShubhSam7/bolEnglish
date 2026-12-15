@@ -17,7 +17,7 @@ RUN pip install -r requirements.txt
 
 COPY backend/ backend/
 
-# Bound to localhost: Caddy (HTTPS) -> Next.js -> this API, all on the host network (docker-compose.yml).
-# WebRTC media uses random UDP ports, which is why the compose file uses host networking.
+# HOST/PORT from env: Railway sets $PORT and needs 0.0.0.0 (the default). The one-VM setup (docker-compose.yml)
+# sets HOST=127.0.0.1 so only Caddy is public; it uses host networking because WebRTC media uses random UDP ports.
 EXPOSE 8000
-CMD ["uvicorn", "backend.app.main:app", "--host", "127.0.0.1", "--port", "8000"]
+CMD ["sh", "-c", "exec uvicorn backend.app.main:app --host ${HOST:-0.0.0.0} --port ${PORT:-8000}"]

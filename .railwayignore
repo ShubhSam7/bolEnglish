@@ -1,0 +1,14 @@
+# `railway up` uploads this folder; the backend image needs only backend/ and requirements.txt.
+.git
+.venv
+.env
+.env.*
+frontend
+eval/data
+eval/results
+ml/youtube_text/data
+data
+logs
+*.wav
+*.png
+**/__pycache__
