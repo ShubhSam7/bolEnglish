@@ -66,3 +66,16 @@ def test_backend_is_api_only_now():
     client = TestClient(main.app)
     assert client.get("/").status_code == 404          # the UI lives in frontend/ (Next.js)
     assert client.get("/api/health").json() == {"ok": True}
+
+
+def test_cors_also_allows_origins_from_allowed_origins_env():
+    import os
+    import subprocess
+    import sys
+    code = ("from fastapi.testclient import TestClient; from backend.app import main; "
+            "r = TestClient(main.app).options('/api/text', headers={'Origin': 'https://bol.vercel.app', "
+            "'Access-Control-Request-Method': 'POST'}); print(r.headers.get('access-control-allow-origin'))")
+    env = {**os.environ, "ALLOWED_ORIGINS": "https://bol.vercel.app/, https://other.example"}
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, check=True,
+                         cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    assert out.stdout.strip().splitlines()[-1] == "https://bol.vercel.app"

@@ -18,7 +18,7 @@ from pydantic import BaseModel
 
 from backend.call import server as call_server
 
-from . import asr, llm, store, tutor
+from . import asr, config, llm, store, tutor
 
 
 @asynccontextmanager
@@ -29,9 +29,11 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="BolEnglish", lifespan=lifespan)
 app.include_router(call_server.router)   # /api/offer: real-time voice call (frontend/, route "/")
-# The Next.js dev server proxies /api, so CORS is only needed when the browser calls :8000 directly.
-app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
-                   allow_methods=["*"], allow_headers=["*"])
+# Next.js proxies /api (dev and Vercel), so CORS is only needed when a browser calls this API directly:
+# the local dev server, plus any deployed origins in ALLOWED_ORIGINS.
+app.add_middleware(CORSMiddleware,
+                   allow_origins=["http://localhost:3000", "http://127.0.0.1:3000", *config.ALLOWED_ORIGINS],
+                   allow_methods=["*"], allow_headers=["*"], allow_credentials=True)
 
 # In-memory conversation store: {session_id: [{"role", "content"}, ...]}.
 # Fine for a prototype; move to Postgres/Redis in Phase 6.

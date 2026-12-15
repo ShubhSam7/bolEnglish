@@ -51,6 +51,10 @@ GEMINI_THINKING_LEVEL = os.getenv("GEMINI_THINKING_LEVEL", "minimal")
 # overloaded. Feedback (slow loop) keeps GEMINI_MODEL with GEMINI_FALLBACK_MODEL on 503.
 GEMINI_CALL_MODEL = os.getenv("GEMINI_CALL_MODEL", "gemini-3.5-flash-lite")
 
+# Extra browser origins allowed to call this API directly (CORS), comma-separated, e.g. the deployed Vercel app.
+# Normally not needed: Next.js proxies /api on its own domain (next.config.ts rewrites).
+ALLOWED_ORIGINS = [o.strip().rstrip("/") for o in os.getenv("ALLOWED_ORIGINS", "").split(",") if o.strip()]
+
 # ---- WebRTC ICE servers (served by GET /api/ice, also used by the server's side of the call) ----
 # STUN finds a public address; enough on home Wi-Fi. TURN relays the audio when a direct path is blocked,
 # which is common on Indian mobile data and carrier NATs: set it when hosting for real users (docs/DEPLOY.md).
