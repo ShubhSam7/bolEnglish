@@ -84,3 +84,14 @@ def test_speaker_drops_the_models_text_in_the_drill_turn_and_refreshes_the_promp
     assert spoken == ["By the way, we say 'for three months', not 'since three months'. Can you say it once?",
                       "Perfect! How was work?"]
     assert changes == ["for three months", None]          # DRILL section on, then off
+
+
+def test_only_swaps_and_insertions_are_drilled_never_deletions():
+    from backend.call.reminder import drillable
+    assert drillable("Since three months", "for three months")             # swap
+    assert drillable("two, three friends", "two or three friends")         # insertion
+    assert drillable("new design", "the new design")                       # insertion (article)
+    assert not drillable("and,", "")                                       # "we say '', not 'and'" (live bug)
+    assert not drillable("the best suggestions for them and the best", "the best suggestions for them")
+    assert not drillable("very very good", "very good")                    # pure deletion
+    assert not drillable("For three months.", "for three months")          # same words: nothing to say

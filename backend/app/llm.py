@@ -153,6 +153,7 @@ def _groq(system: str, messages: list[dict], schema: type[T]) -> T:
     except openai.AuthenticationError as e:
         raise LLMError("Groq API key is invalid - check GROQ_API_KEY in .env", 500) from e
     except openai.RateLimitError as e:
+        logger.warning(f"Groq 429 (feedback): {rate_limit_detail(e)}")
         raise LLMError("Groq rate limit reached - wait a minute.", 429) from e
     except openai.APIError as e:
         raise LLMError(f"Groq error: {e.message}") from e
@@ -161,6 +162,19 @@ def _groq(system: str, messages: list[dict], schema: type[T]) -> T:
         return schema.model_validate_json(resp.choices[0].message.content or "")
     except ValidationError as e:
         raise LLMError("The model's answer was malformed. Please try again.") from e
+
+
+def rate_limit_detail(exc: BaseException | None) -> str:
+    """Why a provider said 429, for the logs: its message (Groq says which limit, e.g. "tokens per minute (TPM)"
+    vs "tokens per day (TPD)") plus retry-after and the token budget headers when present."""
+    if exc is None:
+        return "no details"
+    msg = getattr(exc, "message", None) or str(exc)
+    headers = getattr(getattr(exc, "response", None), "headers", None) or {}
+    keys = ("retry-after", "x-ratelimit-limit-tokens", "x-ratelimit-remaining-tokens", "x-ratelimit-reset-tokens",
+            "x-ratelimit-remaining-requests")
+    extra = ", ".join(f"{k}={headers[k]}" for k in keys if k in headers)
+    return f"{msg[:300]}" + (f" [{extra}]" if extra else "")
 
 
 def _log_usage(provider: str, model: str, usage) -> None:

@@ -376,6 +376,20 @@ model was told to "say" the first-person correction. A recast-as-"you" rule with
 
 ---
 
+## R13 · 2026-12-15 · First live calls on the deployment (phone, mobile data, Vercel + Railway)
+
+- 2 calls, 23 measured turns: connected over TURN (TCP/TLS); **p50 1,372 ms** (end-of-turn 665, STT 662, LLM first
+  token 98, TTS 386), **p95 4,421 ms** (LLM first token p95 3,118 ms, mostly call 1).
+- Feedback STT: **32/32 sentences on ElevenLabs `scribe_v3`** (0.5–2.2 s), 0 Whisper fallbacks.
+- Groq 429 on feedback from 10:48 (fell back to Gemini; replies stayed on Groq) → probably a per-minute limit; the
+  logs now record Groq's reason + `retry-after` + token-budget headers to tell TPM from TPD.
+- Bug: the drill spoke "we say '', not 'and'" (a deletion with an empty correction). Fixed: `drillable()` drills
+  only swaps/insertions, never pure deletions.
+- Open: both calls ended 10–40 s after "peer has stopped reading" audio errors (hang-up vs drop unknown); call 2
+  had a barge-in on almost every reply (talking over vs speakerphone echo unknown; echoCancellation etc. are on).
+
+---
+
 ## Open questions to settle with data
 
 - End-of-turn: real-voice tests at `TURN_STOP_SECS` 3.0 vs 2.0 vs 1.5 → median wait and cut-off count.

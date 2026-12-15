@@ -43,10 +43,10 @@ from pipecat.turns.user_turn_strategies import UserTurnStrategies, default_user_
 from pipecat.utils.errors import ErrorCategory
 from pipecat.workers.runner import WorkerRunner
 
-from backend.app import config, services, store, tutor
+from backend.app import config, llm, services, store, tutor
 
 from .latency import latency_record, latency_summary
-from .reminder import ReminderQueue, make_reminder_speaker
+from .reminder import ReminderQueue, drillable, make_reminder_speaker
 from .reply_guard import make_reply_guard
 from .session import AudioRing, CallSession, trim_messages
 
@@ -125,7 +125,9 @@ class FailoverOn429(ServiceSwitcherStrategyFailover):
     async def handle_error(self, error):
         failed = error.processor or self.active_service
         if failed.is_usable and is_rate_limit(error):
-            logger.warning(f"{failed.name} is rate limited; switching the reply model for this call")
+            exc = getattr(error, "exception", None)
+            reason = llm.rate_limit_detail(exc) if exc else error.error
+            logger.warning(f"{failed.name} is rate limited; switching the reply model for this call. Reason: {reason}")
             await failed.set_usable(False)
         return await super().handle_error(error)
 
@@ -241,6 +243,9 @@ def build_call(webrtc_connection, request_data: dict | None = None,
 
     async def on_repeat(m: dict) -> None:
         """The learner made this mistake again: the tutor says the right form once, before its next reply."""
+        if not drillable(m["original"], m["corrected"]):
+            logger.info(f"repeat not drilled (only deletes words): {m['original']!r} -> {m['corrected']!r}")
+            return
         logger.info(f"repeat reminder queued: {m['original']!r} -> {m['corrected']!r}")
         reminders.queue(m["original"], m["corrected"])
 

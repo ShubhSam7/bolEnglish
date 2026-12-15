@@ -63,3 +63,17 @@ def test_reply_providers_put_the_configured_one_first_and_need_a_key(monkeypatch
     monkeypatch.setattr(config, "CALL_LLM_PROVIDER", "gemini")
     monkeypatch.setenv("GEMINI_API_KEY", "k")
     assert bot.reply_providers() == ["gemini", "groq"]
+
+
+def test_rate_limit_detail_shows_groqs_reason_and_retry_after():
+    import httpx
+    import openai
+
+    from backend.app import llm
+    req = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
+    resp = httpx.Response(429, request=req, headers={"retry-after": "7", "x-ratelimit-remaining-tokens": "0"})
+    e = openai.RateLimitError("Rate limit reached for model `openai/gpt-oss-120b` on tokens per minute (TPM): "
+                              "Limit 8000, Used 7900", response=resp, body=None)
+    d = llm.rate_limit_detail(e)
+    assert "tokens per minute (TPM)" in d and "retry-after=7" in d and "x-ratelimit-remaining-tokens=0" in d
+    assert llm.rate_limit_detail(None) == "no details"

@@ -19,6 +19,8 @@ The sentence never passes through the LLM, so it reaches the browser as RTVI `bo
 """
 from __future__ import annotations
 
+import re
+
 
 def _phrase(text: str) -> str:
     """Mid-sentence form: "Since three months." -> "since three months" (keeps "I", acronyms)."""
@@ -26,6 +28,22 @@ def _phrase(text: str) -> str:
     if len(t) > 1 and t[0].isupper() and not t[1].isupper() and not t.startswith(("I ", "I'")):
         t = t[0].lower() + t[1:]
     return t
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"[a-z0-9']+", text.lower())
+
+
+def drillable(original: str, corrected: str) -> bool:
+    """Worth a spoken "we say X, not Y. Can you say it once?": a swap or an insertion ("since" -> "for",
+    "new design" -> "the new design"). Not a pure deletion: the fix only drops words, so X is empty or a
+    fragment of what they said ("we say '', not 'and'", live call 2026-12-15)."""
+    o, c = _words(original), _words(corrected)
+    if not c or o == c:
+        return False
+    it = iter(o)
+    is_deletion = len(c) < len(o) and all(w in it for w in c)    # c is a subsequence of o
+    return not is_deletion
 
 
 def reminder_sentence(original: str, corrected: str) -> str:
