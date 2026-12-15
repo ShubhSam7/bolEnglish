@@ -11,16 +11,17 @@ Hindi words included), since a tidied transcript hides the very errors we correc
     loads or downloads the model.
 Both feed the same fluency metrics (`fluency_from_words`).
 """
-import logging
 import mimetypes
 import os
 import re
+import time
 from functools import lru_cache
 from typing import NamedTuple
 
+from loguru import logger
+
 from . import config
 
-log = logging.getLogger(__name__)
 SCRIBE_URL = "https://api.elevenlabs.io/v1/speech-to-text"
 
 VERBATIM_PROMPT = (
@@ -58,7 +59,7 @@ def engine() -> str:
     if mode in ("auto", "scribe") and config.ELEVENLABS_API_KEY:
         return "scribe"
     if mode == "scribe":
-        log.warning("FEEDBACK_STT=scribe but ELEVENLABS_API_KEY is not set; using Whisper")
+        logger.warning("FEEDBACK_STT=scribe but ELEVENLABS_API_KEY is not set; using Whisper")
     return "whisper"
 
 
@@ -69,14 +70,28 @@ def transcribe(audio_path: str) -> dict:
     """{"text", "language", "fluency"} for one recorded turn. A failed Scribe request falls back to
     Whisper for that turn (warned once per process, so a spent quota doesn't flood the log)."""
     global _scribe_failed_before
+    t0 = time.perf_counter()
+    used = f"whisper {config.WHISPER_MODEL}"
     if engine() == "scribe":
         try:
-            return transcribe_scribe(audio_path)
+            result = transcribe_scribe(audio_path)
+            _log_stt(f"elevenlabs {config.ELEVENLABS_STT_MODEL}", t0, result)
+            return result
         except Exception as e:  # noqa: BLE001 - any Scribe failure: 401, 429/quota, timeout, bad JSON
             if not _scribe_failed_before:
-                log.warning("ElevenLabs Scribe failed (%s); using Whisper for this turn", e)
+                logger.warning(f"ElevenLabs Scribe failed ({e}); using Whisper for this turn")
                 _scribe_failed_before = True
-    return transcribe_whisper(audio_path)
+            used += " (fallback: Scribe failed)"
+            t0 = time.perf_counter()
+    result = transcribe_whisper(audio_path)
+    _log_stt(used, t0, result)
+    return result
+
+
+def _log_stt(engine_used: str, t0: float, result: dict) -> None:
+    """One line per transcribed turn, so the logs show which speech-to-text actually ran."""
+    words = (result.get("fluency") or {}).get("words", 0)
+    logger.info(f"feedback STT: {engine_used} in {time.perf_counter() - t0:.2f}s ({words} words)")
 
 
 def transcribe_scribe(audio_path: str) -> dict:

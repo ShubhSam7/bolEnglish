@@ -11,7 +11,6 @@ out and runs the slow feedback loop in the background (see session.py).
 from __future__ import annotations
 
 import asyncio
-import os
 import time
 from dataclasses import dataclass
 
@@ -44,7 +43,7 @@ from pipecat.turns.user_turn_strategies import UserTurnStrategies, default_user_
 from pipecat.utils.errors import ErrorCategory
 from pipecat.workers.runner import WorkerRunner
 
-from backend.app import config, store, tutor
+from backend.app import config, services, store, tutor
 
 from .latency import latency_record, latency_summary
 from .reminder import ReminderQueue, make_reminder_speaker
@@ -78,8 +77,8 @@ class AudioTap(FrameProcessor):
         await self.push_frame(frame, direction)
 
 
-def _gemini_key() -> str | None:
-    return os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+_gemini_key = services.gemini_key
+reply_providers = services.reply_providers      # failover order; also what the services log line reports
 
 
 def require_keys() -> None:
@@ -104,14 +103,6 @@ def _gemini_llm(system: str):
         model=config.GEMINI_CALL_MODEL, system_instruction=system, temperature=0.7,
         max_tokens=400,           # thinking counts too: 150 cut a reply to "Oh, you have" (R12)
         thinking=GoogleLLMService.ThinkingConfig(thinking_level=config.GEMINI_THINKING_LEVEL)))
-
-
-def reply_providers() -> list[str]:
-    """Reply models in failover order: the configured one (config.CALL_LLM_PROVIDER) first, then the
-    other one as a backup if its key is set."""
-    keys = {"groq": config.GROQ_API_KEY, "gemini": _gemini_key()}
-    order = [config.CALL_LLM_PROVIDER, *(p for p in keys if p != config.CALL_LLM_PROVIDER)]
-    return [p for p in order if keys.get(p)]
 
 
 def make_reply_llms(system: str) -> list:
@@ -297,6 +288,7 @@ def build_call(webrtc_connection, request_data: dict | None = None,
     @transport.event_handler("on_client_connected")
     async def _connected(transport, client):
         logger.info(f"call {session.session_id} connected ({scenario}, {level})")
+        logger.info(f"services: {services.describe()}")
         await send({"type": "call_started", "session_id": session.session_id})
         warm = asyncio.create_task(session.warm_up())       # first feedback card ~5 s faster
         session._tasks.add(warm)

@@ -14,15 +14,17 @@ from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from loguru import logger
 from pydantic import BaseModel
 
 from backend.call import server as call_server
 
-from . import asr, config, llm, store, tutor
+from . import asr, config, llm, services, store, tutor
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    logger.info(f"services: {services.describe()}")     # what this server will use, visible in deploy logs
     yield
     await call_server.shutdown()      # close any open WebRTC calls
 

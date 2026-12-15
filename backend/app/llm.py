@@ -116,6 +116,11 @@ def _gemini(system: str, messages: list[dict], schema: type[T]) -> T:
         raise LLMError(f"Gemini error {e.code}: {e.message}") from e
     except errors.ServerError as e:
         raise LLMError(f"Gemini server error {e.code} - try again.") from e
+    meta = getattr(resp, "usage_metadata", None)
+    if meta is not None:
+        logger.debug(f"feedback tokens [gemini {getattr(resp, 'model_version', None) or GEMINI_MODEL}]: "
+                     f"prompt={meta.prompt_token_count} completion={meta.candidates_token_count} "
+                     f"reasoning={getattr(meta, 'thoughts_token_count', None)} total={meta.total_token_count}")
     if isinstance(resp.parsed, schema):
         return resp.parsed
     try:
