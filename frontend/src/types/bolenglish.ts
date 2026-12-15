@@ -135,6 +135,11 @@ export type ClientRtviMessage =
 /** Our app-level client messages (backend/call/bot.py `on_client_message`). */
 export type ClientMessageType = "end_call";
 
+/** GET /api/ice: STUN/TURN servers for the call's RTCPeerConnection (backend config.ice_servers). */
+export interface IceResponse {
+  iceServers: RTCIceServer[];
+}
+
 /** Server -> browser (the subset the UI uses; others are ignored). */
 export type ServerRtviMessage =
   | { label: typeof RTVI_LABEL; type: "bot-ready"; id?: string; data: { version: string; about?: unknown } }

@@ -1,0 +1,18 @@
+# Keep the backend image small and free of secrets/local data.
+.git
+.venv
+.env
+.env.*
+**/__pycache__
+node_modules
+frontend
+eval/data
+eval/results
+ml/youtube_text/data
+data
+logs
+*.wav
+*.webm
+*.mp3
+*.png
+.claude

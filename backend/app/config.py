@@ -51,6 +51,27 @@ GEMINI_THINKING_LEVEL = os.getenv("GEMINI_THINKING_LEVEL", "minimal")
 # overloaded. Feedback (slow loop) keeps GEMINI_MODEL with GEMINI_FALLBACK_MODEL on 503.
 GEMINI_CALL_MODEL = os.getenv("GEMINI_CALL_MODEL", "gemini-3.5-flash-lite")
 
+# ---- WebRTC ICE servers (served by GET /api/ice, also used by the server's side of the call) ----
+# STUN finds a public address; enough on home Wi-Fi. TURN relays the audio when a direct path is blocked,
+# which is common on Indian mobile data and carrier NATs: set it when hosting for real users (docs/DEPLOY.md).
+STUN_URLS = os.getenv("STUN_URLS", "stun:stun.l.google.com:19302")
+TURN_URL = os.getenv("TURN_URL", "")                  # comma-separated, e.g. turn:x:3478,turns:x:5349?transport=tcp
+TURN_USERNAME = os.getenv("TURN_USERNAME", "")
+TURN_CREDENTIAL = os.getenv("TURN_CREDENTIAL", "")
+
+
+def _urls(value: str) -> list[str]:
+    return [u.strip() for u in value.split(",") if u.strip()]
+
+
+def ice_servers() -> list[dict]:
+    """ICE servers in the browser's RTCIceServer shape: [{"urls": [...]}, {"urls": [...], "username", "credential"}]."""
+    servers = [{"urls": _urls(STUN_URLS)}] if _urls(STUN_URLS) else []
+    if _urls(TURN_URL):
+        servers.append({"urls": _urls(TURN_URL), "username": TURN_USERNAME, "credential": TURN_CREDENTIAL})
+    return servers
+
+
 # ---- Groq (fast hosted LLMs; console.groq.com) ----
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
 # Call reply model. gpt-oss-120b: ~0.5 s to first word and reliable recasts in our tests;

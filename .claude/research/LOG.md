@@ -368,6 +368,9 @@ model was told to "say" the first-person correction. A recast-as-"you" rule with
   → `calls.latency` (p50/p95; caught a bug: "SarvamRealtimeS**TTS**ervice" matched "TTS", fixed by matching
   `TTSService`); "say it again" drill (reminder asks once, model's text muted for that turn, DRILL section for one
   reply, barge-in safe); "Stuck?" hint pill after 7 s of silence.
+- **Phase 4 (deployment prep):** `GET /api/ice` (STUN default, TURN from env, signed-in only; server side uses the same
+  list); `Dockerfile.backend` (no Whisper model), `frontend/Dockerfile`, `docker-compose.yml` (host networking for
+  WebRTC UDP) + Caddy; `docs/DEPLOY.md`. `docker compose config` valid; images not built yet.
 - **Seen once:** spoken false correction "we say 'the new design', not 'new design'" (feedback flagged an article the
   learner had said twice). A wrong card is cheap; a wrong *spoken* reminder isn't. Open.
 

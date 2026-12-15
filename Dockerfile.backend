@@ -1,0 +1,23 @@
+# BolEnglish API + real-time call (FastAPI + Pipecat). See docs/DEPLOY.md.
+#
+#   docker build -f Dockerfile.backend -t bolenglish-backend .
+#
+# No Whisper model is baked in: feedback uses ElevenLabs Scribe when ELEVENLABS_API_KEY is set, and the
+# faster-whisper fallback downloads its model (~460 MB for "small") into /root/.cache only if it is ever used.
+FROM python:3.14-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
+# ffmpeg: decoding uploaded browser audio (/api/talk) and the Whisper fallback.
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install -r requirements.txt
+
+COPY backend/ backend/
+
+# Bound to localhost: Caddy (HTTPS) -> Next.js -> this API, all on the host network (docker-compose.yml).
+# WebRTC media uses random UDP ports, which is why the compose file uses host networking.
+EXPOSE 8000
+CMD ["uvicorn", "backend.app.main:app", "--host", "127.0.0.1", "--port", "8000"]

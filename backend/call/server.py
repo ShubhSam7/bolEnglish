@@ -10,7 +10,7 @@ import asyncio
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 
-from backend.app import auth, db
+from backend.app import auth, config, db
 
 router = APIRouter()
 _handler = None
@@ -19,8 +19,12 @@ _handler = None
 def _get_handler():
     global _handler
     if _handler is None:
+        from pipecat.transports.smallwebrtc.connection import IceServer
         from pipecat.transports.smallwebrtc.request_handler import SmallWebRTCRequestHandler
-        _handler = SmallWebRTCRequestHandler()
+        # The server side gathers candidates with the same STUN/TURN servers as the browser (GET /api/ice).
+        _handler = SmallWebRTCRequestHandler(ice_servers=[
+            IceServer(urls=s["urls"], username=s.get("username"), credential=s.get("credential"))
+            for s in config.ice_servers()])
     return _handler
 
 
@@ -33,6 +37,14 @@ async def signed_in_user(request: Request) -> dict:
     if not user:
         raise HTTPException(401, "Please sign in to start a call.")
     return user
+
+
+@router.get("/api/ice")
+async def ice(request: Request):
+    """STUN/TURN servers for the browser's RTCPeerConnection, from env (TURN credentials stay out of the JS
+    bundle). Signed-in users only, so a TURN relay isn't handed to anyone who asks."""
+    await signed_in_user(request)
+    return {"iceServers": config.ice_servers()}
 
 
 @router.post("/api/offer")

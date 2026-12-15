@@ -12,6 +12,8 @@ Hindi words included), since a tidied transcript hides the very errors we correc
 Both feed the same fluency metrics (`fluency_from_words`).
 """
 import logging
+import mimetypes
+import os
 import re
 from functools import lru_cache
 from typing import NamedTuple
@@ -86,7 +88,8 @@ def transcribe_scribe(audio_path: str) -> dict:
             # Verbatim is Scribe's default (no_verbatim is left unset): fillers and false starts stay.
             data={"model_id": config.ELEVENLABS_STT_MODEL, "language_code": "en",
                   "timestamps_granularity": "word", "tag_audio_events": "false"},
-            files={"file": (audio_path.rsplit("/", 1)[-1], f, "audio/wav")},
+            files={"file": (os.path.basename(audio_path), f,
+                            mimetypes.guess_type(audio_path)[0] or "application/octet-stream")},
             timeout=config.SCRIBE_TIMEOUT_SECS)
     resp.raise_for_status()
     return parse_scribe(resp.json())

@@ -15,7 +15,7 @@ For setup and commands see the [README](../README.md).
 | Learner-English **text** dataset from YouTube | `ml/youtube_text/` | Working; 25 Tier B utterances so far |
 | Eval **audio** clips from YouTube | `scripts/fetch_yt_clips.py` | Working; 75 clips (61 min) collected locally |
 | ASR scoring (WER / CER / speed) | `eval/compute_wer.py` | Ready; needs human-checked transcripts |
-| Tests, lint, CI | `tests/`, `pyproject.toml`, `.github/workflows/` | 102 tests, ruff, GitHub Actions |
+| Tests, lint, CI | `tests/`, `pyproject.toml`, `.github/workflows/` | 105 tests, ruff, GitHub Actions |
 
 ```mermaid
 flowchart LR
@@ -86,6 +86,7 @@ flowchart LR
 | `POST /api/talk` | Audio upload → Whisper → tutor; returns transcript, feedback, fluency, timings |
 | `POST /api/text` | Typed text (or Hinglish, "kaise bolun?") → tutor |
 | `POST/PATCH /api/offer` | WebRTC signalling for the call (see 1b); 401 without a valid session |
+| `GET /api/ice` | STUN/TURN servers for the browser's `RTCPeerConnection`, from env (signed-in users only) |
 | `GET /api/progress` | The signed-in learner's last 30 days: patterns with trends, per-call stats (see 1c) |
 
 Conversations are kept in memory per `session_id` (last 10 turns), so they reset when the server restarts.

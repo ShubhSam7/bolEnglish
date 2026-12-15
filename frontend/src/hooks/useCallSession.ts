@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useStoredFlag } from "@/hooks/useBrowserState";
+import { getIceServers } from "@/lib/api";
 
 import {
   DATA_CHANNEL_NAME,
@@ -256,7 +257,8 @@ export function useCallSession() {
       const audio = audioRef.current ?? makeAudioElement();
       audioRef.current = audio;
 
-      const pc = new RTCPeerConnection();
+      // STUN/TURN from the backend: without TURN, calls on mobile data often never connect (docs/DEPLOY.md).
+      const pc = new RTCPeerConnection({ iceServers: await getIceServers() });
       pcRef.current = pc;
       pc.addTransceiver(mic.getAudioTracks()[0], { direction: "sendrecv", streams: [mic] });
       pc.ontrack = (e) => {

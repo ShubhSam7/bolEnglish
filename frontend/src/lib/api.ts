@@ -1,5 +1,5 @@
 import type {
-  ApiError, ProgressResponse, ScenariosResponse, TextTurnRequest, TurnResponse,
+  ApiError, IceResponse, ProgressResponse, ScenariosResponse, TextTurnRequest, TurnResponse,
 } from "@/types/bolenglish";
 
 /** All requests go to /api/*; next.config.ts proxies them to FastAPI on :8000. */
@@ -33,6 +33,18 @@ export async function sendTalk(audio: Blob, scenario: string, sessionId: string 
 }
 
 export const scenarioLabel = (key: string) => key.replace(/_/g, " ");
+
+/** Public STUN only: works on most home Wi-Fi when /api/ice can't be reached. */
+export const FALLBACK_ICE_SERVERS: RTCIceServer[] = [{ urls: ["stun:stun.l.google.com:19302"] }];
+
+/** STUN/TURN servers from the backend (TURN credentials live in its env, not in this bundle). */
+export async function getIceServers(): Promise<RTCIceServer[]> {
+  try {
+    return (await parse<IceResponse>(await fetch("/api/ice"))).iceServers;
+  } catch {
+    return FALLBACK_ICE_SERVERS;
+  }
+}
 
 export async function getProgress(): Promise<ProgressResponse> {
   return parse(await fetch("/api/progress"));

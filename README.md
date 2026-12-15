@@ -165,7 +165,8 @@ ml/youtube_text/   learner-English text dataset from YouTube (captions or Gemini
 tests/             pytest suite (no network, LLM mocked)
 docs/              ARCHITECTURE.md: what each part does and how they connect
 ```
-Full walkthrough: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Full walkthrough: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Hosting it for others (HTTPS, UDP, TURN, Docker):
+[docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## Roadmap
 
