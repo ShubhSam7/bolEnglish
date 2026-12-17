@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, ChevronDown, Target } from "lucide-react";
+import { ArrowRight, Target } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -9,6 +9,7 @@ import { AcousticOrb } from "@/components/AcousticOrb";
 import { AppShell } from "@/components/AppShell";
 import { CallDock } from "@/components/CallDock";
 import { LiveCaptions } from "@/components/LiveCaptions";
+import { PillSelect } from "@/components/PillSelect";
 import { StuckHint } from "@/components/StuckHint";
 import { TutorAvatar } from "@/components/TutorAvatar";
 import { useMediaQuery, useStoredString } from "@/hooks/useBrowserState";
@@ -67,25 +68,6 @@ function useCallParams(): CallOptions & { mode: CallMode } {
 }
 
 const ANYTHING = "";
-
-/** A pill-shaped dropdown: a faint label, the value and a chevron; the native menu opens underneath. */
-function PillSelect({ label, value, onChange, options }: {
-  label: string; value: string; onChange: (v: string) => void; options: { value: string; label: string }[];
-}) {
-  const shown = options.find((o) => o.value === value)?.label ?? "";
-  return (
-    <label className="relative flex h-10 max-w-full items-center gap-2 rounded-full border border-hairline bg-surface pl-4 pr-9 text-sm shadow-[var(--shadow)] transition-colors focus-within:border-accent hover:border-hairline-strong">
-      <span className="shrink-0 text-faint">{label}</span>
-      <span className="truncate font-medium text-ink">{shown}</span>
-      <ChevronDown size={15} className="pointer-events-none absolute right-3.5 text-faint" />
-      {/* The real control covers the pill, so the whole pill opens the menu. */}
-      <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={label}
-              className="absolute inset-0 cursor-pointer appearance-none opacity-0">
-        {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-      </select>
-    </label>
-  );
-}
 
 /**
  * Above the stage. Before the call: the mode as a small label and two dropdowns, Topic (free talk only;
