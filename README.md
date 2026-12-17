@@ -8,6 +8,9 @@ conversation going in practice scenarios (job interview, office, restaurant…).
 page, plus the original text / hold-to-talk page.
 Later phases replace the hosted models with our own fine-tuned ones (see Roadmap).
 
+**Build notes:** [what's built, the tech stack, caveats and next features](https://claude.ai/artifact/9o1afaY3o7ygEhA1HGuJAM)
+(handwritten-style page, 17 Dec 2026).
+
 ```
 FAST LOOP (the call, ~1-1.5 s)
   mic ─► WebRTC ─► Sarvam streaming STT ─► end-of-turn (Silero VAD + smart-turn)
