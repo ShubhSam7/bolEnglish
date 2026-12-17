@@ -324,6 +324,21 @@ export function useCallSession() {
     endTimer.current = setTimeout(finish, END_SUMMARY_TIMEOUT_MS);
   }, [finish, go, sendClientMessage]);
 
+  /**
+   * Forget a finished call (summary, cards, captions, id) so the page is fresh for the next one. Next.js keeps a
+   * left page alive in the background and shows it again on return, so without this an ended call would still
+   * be on screen, and its "open the scorecard" step would run again.
+   */
+  const reset = useCallback(() => {
+    if (stateRef.current !== "idle") return;
+    setSummary(null);
+    setCallId(null);
+    setCards([]);
+    setCaptions([]);
+    setFeedbackErrors(0);
+    setError(null);
+  }, []);
+
   const toggleMute = useCallback(() => {
     const track = micRef.current?.getAudioTracks()[0];
     if (!track) return;
@@ -378,7 +393,7 @@ export function useCallSession() {
   return {
     state, error, muted, captionsOn, captions, cards, feedbackErrors, summary, startedAt, callId,
     learnerSpeaking, learnerPaused, inCall: state !== "idle",
-    start, end, toggleMute, toggleCaptions, getLevels,
+    start, end, reset, toggleMute, toggleCaptions, getLevels,
   };
 }
 

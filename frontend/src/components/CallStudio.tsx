@@ -176,10 +176,15 @@ export function CallStudio() {
   }, [sprint, startedAt, end]);
 
   // The summary carries the saved call's id: open its scorecard.
+  // Then clear the finished call, so coming back to this page (Next.js keeps it alive) starts fresh instead of
+  // sending the learner to the same scorecard again.
   const summaryCallId = call.summary?.call_id;
+  const { reset } = call;
   useEffect(() => {
-    if (summaryCallId) router.push(`/report/${summaryCallId}`);
-  }, [summaryCallId, router]);
+    if (!summaryCallId) return;
+    router.push(`/report/${summaryCallId}`);
+    reset();
+  }, [summaryCallId, router, reset]);
 
   const subject = mission?.title ?? (topic || (opts.mode === "free" ? "Any topic" : "Your day"));
   const scorecardId = !call.inCall && !summaryCallId && call.callId && call.cards.length > 0 ? call.callId : null;
@@ -222,7 +227,7 @@ export function CallStudio() {
           <p className="mt-3 text-[15px] text-ink" aria-live="polite">{statusText(call, tutor.name)}</p>
           <p className={`min-h-5 text-sm text-correction ${call.error ? "" : "invisible"}`} role="alert">{call.error}</p>
           {scorecardId && (
-            <Link href={`/report/${scorecardId}`} className="flex items-center gap-1.5 text-sm text-accent hover:underline">
+            <Link href={`/report/${scorecardId}`} onClick={reset} className="flex items-center gap-1.5 text-sm text-accent hover:underline">
               Open your scorecard <ArrowRight size={14} />
             </Link>
           )}
