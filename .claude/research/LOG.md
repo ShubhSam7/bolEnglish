@@ -456,7 +456,12 @@ as Neon (Singapore), or move Neon next to them, and reuse DB connections (psycop
   by every write; /api/progress on one connection; call start loads profile + history in parallel, purge after the
   call; browser stale-while-revalidate cache (hub/progress/report); per-request timing logs.
 - First local check (this Mac → Neon Singapore): new connection + query 4.5 s, the next pooled query 0.7 s.
-- Region move to Singapore (Railway `southeast-asia`, Vercel `sin1`) and the after-numbers: pending the deploy.
+- Deployed: Railway `api` now in Southeast Asia (`asia-southeast1-eqsg3a`, deployment 738aa6fd; a first scale left an
+  `ams` replica running too, fixed with `railway scale --service api ams=0 southeast-asia=1`), Vercel functions `sin1`.
+- **After** (same browser timing as R14, signed in, 2 runs): `/api/profile` 236 / 231 ms, `/api/progress` 393 / 202 ms,
+  `/api/auth/get-session` 531 / 238 ms, `/api/health` 512 / 191 ms (network floor). Server side (timing log): uncached
+  profile 166 ms, progress 157 ms; cached 1-28 ms. Profile ~15x and progress ~15-30x faster.
+- Not measured yet: call offer → connected (was ~9 s) and voice latency from India; check on the user's next call.
 
 ---
 
