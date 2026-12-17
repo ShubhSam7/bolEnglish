@@ -1,5 +1,6 @@
 import type {
-  ApiError, IceResponse, ProgressResponse, ScenariosResponse, TextTurnRequest, TurnResponse,
+  ApiError, CallReport, IceResponse, Profile, ProfileUpdate, ProgressResponse, ScenariosResponse, TextTurnRequest,
+  TurnResponse,
 } from "@/types/bolenglish";
 
 /** All requests go to /api/*; next.config.ts proxies them to FastAPI on :8000. */
@@ -46,6 +47,47 @@ export async function getIceServers(): Promise<RTCIceServer[]> {
   }
 }
 
+/** The browser's IANA time zone, so "today" and streaks match the learner's own day. */
+function timeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {
+    return "UTC";
+  }
+}
+
 export async function getProgress(): Promise<ProgressResponse> {
-  return parse(await fetch("/api/progress"));
+  return parse(await fetch(`/api/progress?tz=${encodeURIComponent(timeZone())}`));
+}
+
+export async function getProfile(): Promise<Profile> {
+  return parse(await fetch("/api/profile"));
+}
+
+export async function saveProfile(update: ProfileUpdate): Promise<Profile> {
+  return parse(await fetch("/api/profile", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(update),
+  }));
+}
+
+export async function getReport(callId: string): Promise<CallReport> {
+  return parse(await fetch(`/api/calls/${encodeURIComponent(callId)}/report`));
+}
+
+/** True for the API's "please sign in" errors (401), so pages can send the learner to /login. */
+export const needsSignIn = (e: unknown) => e instanceof Error && e.message.toLowerCase().includes("sign in");
+
+/** Browser speech for a phrase (lessons, "Hear natural"): an Indian English voice when there is one. */
+export function speak(text: string, rate = 0.95) {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+  const u = new SpeechSynthesisUtterance(text);
+  const voices = speechSynthesis.getVoices();
+  const voice = voices.find((v) => v.lang === "en-IN") ?? voices.find((v) => v.lang.startsWith("en"));
+  if (voice) u.voice = voice;
+  u.lang = voice?.lang ?? "en-IN";
+  u.rate = rate;
+  speechSynthesis.cancel();
+  speechSynthesis.speak(u);
 }

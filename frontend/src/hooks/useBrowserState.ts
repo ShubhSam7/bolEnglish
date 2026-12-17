@@ -43,3 +43,40 @@ export function useMediaQuery(query: string): boolean {
   }, [query]);
   return useSyncExternalStore(subscribe, () => window.matchMedia(query).matches, () => false);
 }
+
+/** A set of strings saved in localStorage as JSON (e.g. lessons marked practised). */
+export function useStoredSet(key: string): [ReadonlySet<string>, (id: string, on: boolean) => void] {
+  const subscribe = useCallback((onChange: () => void) => {
+    window.addEventListener("storage", onChange);
+    window.addEventListener(LOCAL_EVENT, onChange);
+    return () => {
+      window.removeEventListener("storage", onChange);
+      window.removeEventListener(LOCAL_EVENT, onChange);
+    };
+  }, []);
+  // The raw string is the snapshot (stable between reads); it is parsed below.
+  const raw = useSyncExternalStore(subscribe, () => localStorage.getItem(key) ?? "[]", () => "[]");
+  const value = parseSet(raw);
+  const set = useCallback((id: string, on: boolean) => {
+    const next = new Set(parseSet(localStorage.getItem(key) ?? "[]"));
+    if (on) next.add(id); else next.delete(id);
+    localStorage.setItem(key, JSON.stringify([...next]));
+    window.dispatchEvent(new Event(LOCAL_EVENT));
+  }, [key]);
+  return [value, set];
+}
+
+const parsed = new Map<string, ReadonlySet<string>>();
+function parseSet(raw: string): ReadonlySet<string> {
+  let v = parsed.get(raw);
+  if (!v) {
+    try {
+      const arr = JSON.parse(raw);
+      v = new Set(Array.isArray(arr) ? arr.filter((x): x is string => typeof x === "string") : []);
+    } catch {
+      v = new Set();
+    }
+    parsed.set(raw, v);
+  }
+  return v;
+}

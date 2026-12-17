@@ -93,10 +93,18 @@ export interface ApiError {
 
 export type Level = "beginner" | "intermediate" | "advanced";
 
-/** Sent as `requestData` with the offer; read by backend/call/bot.py:build_call. */
+/** free = open conversation on the learner's topics, sprint = 60-second impromptu talk, mission = roleplay. */
+export type CallMode = "free" | "sprint" | "mission";
+
+/** Sent as `requestData` with the offer; normalised by backend/app/tutor.py:normalize_call_options. */
 export interface CallOptions {
   scenario: string;
   level: Level;
+  mode?: CallMode;
+  /** Focus topic, e.g. "Cricket" (max 60 characters). */
+  topic?: string;
+  /** Sprint only: the speaking prompt the tutor reads out (max 200 characters). */
+  prompt?: string;
   /** Recurring mistakes to practise, e.g. "since 2 years -> for 2 years" (max 3 used). */
   practice?: string[];
 }
@@ -167,6 +175,8 @@ export type CallServerMessage = CallStarted | FeedbackCard | FeedbackError | Cal
 export interface CallStarted {
   type: "call_started";
   session_id: string;
+  /** Saved call row (null for calls without an account/database). */
+  call_id: string | null;
 }
 
 /** Slow-loop result for one learner turn (backend/call/session.py `_feedback`). */
@@ -211,6 +221,8 @@ export interface CallSummary {
   } | null;
   /** Mistakes the tutor reminded the learner about by voice. */
   repeated: { original: string; corrected: string }[];
+  /** The saved call, for /report/<call_id> (null without an account/database). */
+  call_id?: string | null;
 }
 
 // ───────────────────── UI state ─────────────────────
@@ -256,6 +268,21 @@ export interface CallTrend {
   fillers_per_sentence: number | null;
 }
 
+/** One of the latest calls, newest first (store.recent_calls). */
+export interface RecentCall {
+  id: string;
+  started_at: string;
+  duration_s: number;
+  scenario: string;
+  mode: CallMode;
+  topic: string | null;
+  level: Level;
+  sentences: number;
+  /** 0-100, null when no sentence was analysed. */
+  overall_score: number | null;
+}
+
+/** GET /api/progress?tz=<IANA zone> */
 export interface ProgressResponse {
   user: { name: string; email: string };
   days: number;
@@ -264,4 +291,58 @@ export interface ProgressResponse {
   mistakes_total: number;
   patterns: MistakePattern[];
   per_call: CallTrend[];   // oldest first
+  /** Consecutive days with at least one analysed sentence, counted in the learner's time zone. */
+  streak_days: number;
+  today_minutes: number;
+  recent_calls: RecentCall[];
+}
+
+// ───────────────────── Profile: GET/PUT /api/profile (signed in) ─────────────────────
+
+export interface Profile {
+  topics: string[];
+  level: Level;
+  daily_goal_mins: number;
+  /** Null until onboarding is saved. */
+  onboarded_at: string | null;
+}
+
+export type ProfileUpdate = Pick<Profile, "topics" | "level" | "daily_goal_mins">;
+
+// ───────────────────── Post-call scorecard: GET /api/calls/{id}/report ─────────────────────
+
+/** Same shape as a live card's mistake (store.build_report). */
+export type ReportMistake = Mistake;
+
+export interface ReportTurn {
+  turn_no: number;
+  /** Verbatim transcript (keeps mistakes), else the streaming one. */
+  said: string;
+  transcript: string;
+  corrected: string;
+  natural_version: string;
+  tutor_reply: string;
+  fluency: Fluency | null;
+  /** Most harmful first. */
+  mistakes: ReportMistake[];
+}
+
+export interface Scores {
+  grammar: number | null;
+  fluency: number | null;
+  clarity: number | null;
+  vocabulary: number | null;
+  overall: number | null;
+  sentences: number;
+}
+
+export interface CallReport {
+  call: {
+    id: string; started_at: string; ended_at: string | null; duration_s: number;
+    scenario: string; level: Level; mode: CallMode; topic: string | null;
+  };
+  turns: ReportTurn[];
+  scores: Scores;
+  stats: { avg_wpm: number | null; fillers: number; words: number; mistakes: number };
+  repeated: { original: string; corrected: string }[];
 }
