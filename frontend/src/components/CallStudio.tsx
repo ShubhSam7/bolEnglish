@@ -80,8 +80,10 @@ function SessionBar({ mode, subject, topic, topics, level, onTopic, onLevel, edi
   if (!editable) {
     return (
       <div className="mt-6 flex h-10 max-w-full items-center gap-3 rounded-full border border-hairline bg-surface pl-4 pr-1.5 text-sm shadow-[var(--shadow)]">
-        <span className="shrink-0 font-mono text-[11px] uppercase tracking-[0.14em] text-accent">{MODE_LABEL[mode]}</span>
-        <span className="hidden min-w-0 truncate text-muted sm:block">{subject}</span>
+        {mode !== "free" && (
+          <span className="shrink-0 font-mono text-[11px] uppercase tracking-[0.14em] text-accent">{MODE_LABEL[mode]}</span>
+        )}
+        <span className={`min-w-0 truncate text-muted ${mode === "free" ? "" : "hidden sm:block"}`}>{subject}</span>
         <span className={`shrink-0 rounded-full bg-subtle px-2.5 py-1 font-mono text-xs tabular-nums ${timerUrgent ? "text-correction" : "text-ink"}`}>
           {timer}
         </span>
@@ -92,9 +94,12 @@ function SessionBar({ mode, subject, topic, topics, level, onTopic, onLevel, edi
     ...[...new Set([...topics, ...(topic ? [topic] : [])])].map((t) => ({ value: t, label: t }))];
   return (
     <div className="mt-6 flex w-full max-w-md flex-col items-center gap-3">
-      <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-accent">
-        {MODE_LABEL[mode]}{mode === "sprint" ? ` · ${timer}` : ""}
-      </p>
+      {/* Free talk needs no label; sprints and missions say what they are. */}
+      {mode !== "free" && (
+        <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-accent">
+          {MODE_LABEL[mode]}{mode === "sprint" ? ` · ${timer}` : ""}
+        </p>
+      )}
       <div className="flex w-full flex-wrap justify-center gap-2">
         {mode === "free"
           ? <PillSelect label="Topic" value={topic} onChange={onTopic} options={topicOptions} />
