@@ -15,6 +15,8 @@ import { TutorAvatar } from "@/components/TutorAvatar";
 import { useMediaQuery, useStoredString } from "@/hooks/useBrowserState";
 import { useCallSession, type CallSession } from "@/hooks/useCallSession";
 import { getProfile } from "@/lib/api";
+import { useSession } from "@/lib/auth-client";
+import { dropCache } from "@/lib/cache";
 import { LEVELS, MISSIONS, MODE_LABEL } from "@/lib/practice";
 import { DEFAULT_TUTOR, TUTOR_KEY, TUTORS, tutorById } from "@/lib/tutors";
 import type { CallMode, CallOptions, Level } from "@/types/bolenglish";
@@ -180,11 +182,13 @@ export function CallStudio() {
   // sending the learner to the same scorecard again.
   const summaryCallId = call.summary?.call_id;
   const { reset } = call;
+  const userId = useSession().data?.user.id;
   useEffect(() => {
     if (!summaryCallId) return;
+    if (userId) dropCache(userId, "progress");          // streak and minutes changed: don't show the old copy
     router.push(`/report/${summaryCallId}`);
     reset();
-  }, [summaryCallId, router, reset]);
+  }, [summaryCallId, router, reset, userId]);
 
   const subject = mission?.title ?? (topic || (opts.mode === "free" ? "Any topic" : "Your day"));
   const scorecardId = !call.inCall && !summaryCallId && call.callId && call.cards.length > 0 ? call.callId : null;

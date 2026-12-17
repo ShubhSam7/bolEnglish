@@ -2,11 +2,12 @@
 
 import { Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 
 import { AppShell } from "@/components/AppShell";
 import { Landing } from "@/components/Landing";
 import { PracticeHub } from "@/components/PracticeHub";
+import { useCachedResource } from "@/hooks/useCachedResource";
 import { getProfile, getProgress, needsSignIn } from "@/lib/api";
 import { useSession } from "@/lib/auth-client";
 import type { Profile, ProgressResponse } from "@/types/bolenglish";
@@ -19,39 +20,36 @@ function Loading() {
   );
 }
 
-/** Signed in: onboarding first if it isn't done, then the Practice Hub. */
+/** Signed in: onboarding first if it isn't done, then the Practice Hub (instant from the cached copy). */
 function SignedInHome({ name }: { name?: string }) {
   const router = useRouter();
-  const [profile, setProfile] = useState<Profile | null>(null);
-  const [progress, setProgress] = useState<ProgressResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const profileRes = useCachedResource<Profile>("profile", getProfile);
+  const progressRes = useCachedResource<ProgressResponse>("progress", getProgress);
+  const profile = profileRes.data;
 
+  // Decide on the fresh answer only: a cached profile may be from before onboarding finished.
   useEffect(() => {
-    getProfile().then((p) => {
-      if (!p.onboarded_at) router.replace("/onboarding");
-      else setProfile(p);
-    }).catch((e) => {
-      if (needsSignIn(e)) router.replace("/login");
-      else setError(e instanceof Error ? e.message : String(e));
-    });
-    // The hub still works without progress (new learner, or the database is slow): it uses starter lessons.
-    getProgress().then(setProgress).catch(() => setProgress(null));
-  }, [router]);
+    if (profileRes.isFresh && profile && !profile.onboarded_at) router.replace("/onboarding");
+  }, [profileRes.isFresh, profile, router]);
+  useEffect(() => {
+    if (needsSignIn(profileRes.error)) router.replace("/login");
+  }, [profileRes.error, router]);
 
-  if (error) {
+  if (profileRes.error && !profile && !needsSignIn(profileRes.error)) {
     return (
       <AppShell>
         <div className="mx-auto max-w-xl px-6 pt-24 text-center">
           <p className="font-serif text-3xl">Can&rsquo;t reach the studio.</p>
-          <p className="mt-3 text-sm text-muted">{error}</p>
+          <p className="mt-3 text-sm text-muted">{profileRes.error.message}</p>
         </div>
       </AppShell>
     );
   }
-  if (!profile) return <Loading />;
+  if (!profile?.onboarded_at) return <Loading />;
+  // The hub works without progress (new learner, or still loading): it shows placeholders and starter lessons.
   return (
     <AppShell>
-      <PracticeHub name={name} profile={profile} progress={progress} />
+      <PracticeHub name={name} profile={profile} progress={progressRes.data} />
     </AppShell>
   );
 }

@@ -3,9 +3,10 @@
 import { ChevronRight, Flame, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 
 import { AppShell } from "@/components/AppShell";
+import { useCachedResource } from "@/hooks/useCachedResource";
 import { getProgress, needsSignIn } from "@/lib/api";
 import { formatDuration, MODE_LABEL, sessionTitle } from "@/lib/practice";
 import type { CallTrend, MistakePattern, PatternTrend, ProgressResponse, RecentCall } from "@/types/bolenglish";
@@ -96,15 +97,12 @@ function CallRow({ c, recent }: { c: CallTrend; recent?: RecentCall }) {
 
 export default function ProgressPage() {
   const router = useRouter();
-  const [data, setData] = useState<ProgressResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
+  const res = useCachedResource<ProgressResponse>("progress", getProgress);
+  const data = res.data;
+  const error = res.error && !needsSignIn(res.error) && !data ? res.error.message : null;
   useEffect(() => {
-    getProgress().then(setData).catch((e) => {
-      if (needsSignIn(e)) router.replace("/login?next=/progress");
-      else setError(e instanceof Error ? e.message : String(e));
-    });
-  }, [router]);
+    if (needsSignIn(res.error)) router.replace("/login?next=/progress");
+  }, [res.error, router]);
 
   const calls = data?.per_call ?? [];
   const recentById = new Map((data?.recent_calls ?? []).map((r) => [r.id, r]));

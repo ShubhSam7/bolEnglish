@@ -7,6 +7,7 @@ import { useState, type ReactNode } from "react";
 
 import { ThemeSwitcher } from "@/components/ThemeProvider";
 import { signOut, useSession } from "@/lib/auth-client";
+import { clearUserCache } from "@/lib/cache";
 
 const NAV = [
   { href: "/", label: "Practice", icon: House },
@@ -21,7 +22,9 @@ function isActive(pathname: string, href: string) {
 
 function useSignOut() {
   const router = useRouter();
+  const { data } = useSession();
   return async () => {
+    if (data?.user.id) clearUserCache(data.user.id);   // nothing of this learner stays on a shared phone
     await signOut();
     router.replace("/");
     router.refresh();

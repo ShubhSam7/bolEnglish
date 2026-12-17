@@ -6,6 +6,8 @@ import { useEffect, useState, type FormEvent } from "react";
 
 import { Wordmark } from "@/components/AppShell";
 import { getProfile, needsSignIn, saveProfile } from "@/lib/api";
+import { useSession } from "@/lib/auth-client";
+import { writeCache } from "@/lib/cache";
 import { GOALS, LEVELS, TOPICS } from "@/lib/practice";
 import type { Level } from "@/types/bolenglish";
 
@@ -21,6 +23,7 @@ const FEATURES = [
 /** Two steps after sign-up: what the studio does, then topics (3-5), level and a daily goal. */
 export default function OnboardingPage() {
   const router = useRouter();
+  const userId = useSession().data?.user.id;
   const [step, setStep] = useState<1 | 2>(1);
   const [topics, setTopics] = useState<string[]>([]);
   const [custom, setCustom] = useState("");
@@ -56,7 +59,8 @@ export default function OnboardingPage() {
     setBusy(true);
     setError(null);
     try {
-      await saveProfile({ topics, level, daily_goal_mins: goal });
+      const saved = await saveProfile({ topics, level, daily_goal_mins: goal });
+      if (userId) writeCache(userId, "profile", saved, true);   // the hub opens with the new choices
       router.replace("/");
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));

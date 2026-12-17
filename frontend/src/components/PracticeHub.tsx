@@ -15,18 +15,20 @@ import type { Level, Profile, ProgressResponse } from "@/types/bolenglish";
 const PRACTISED_KEY = "bol.lessons.practised";
 
 function Telemetry({ progress, goal }: { progress: ProgressResponse | null; goal: number }) {
+  // Until progress arrives, show placeholders rather than a misleading "0-day streak".
+  const loading = progress === null;
   const streak = progress?.streak_days ?? 0;
   const today = progress?.today_minutes ?? 0;
-  const pct = Math.min(100, Math.round((today / goal) * 100));
+  const pct = loading ? 0 : Math.min(100, Math.round((today / goal) * 100));
   return (
     <div className="flex flex-wrap items-center gap-x-8 gap-y-3 font-mono text-sm">
       <span className="flex items-center gap-2" title="Days in a row with at least one analysed sentence">
         <Flame size={16} strokeWidth={1.75} className={streak > 0 ? "text-accent" : "text-faint"} />
-        <span className="tabular-nums text-ink">{streak}-day streak</span>
+        <span className="tabular-nums text-ink">{loading ? "–" : streak}-day streak</span>
       </span>
       <span className="flex items-center gap-3" title="Minutes spoken on calls today">
         <span className="tabular-nums text-muted">
-          <span className="text-ink">{today % 1 === 0 ? today : today.toFixed(1)}</span> / {goal} min
+          <span className="text-ink">{loading ? "–" : today % 1 === 0 ? today : today.toFixed(1)}</span> / {goal} min
         </span>
         <span className="h-1 w-28 overflow-hidden rounded-full bg-subtle" role="progressbar" aria-valuenow={pct}
               aria-valuemin={0} aria-valuemax={100} aria-label="Daily goal">

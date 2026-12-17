@@ -6,6 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { Fragment, useEffect, useMemo, useState } from "react";
 
 import { AppShell } from "@/components/AppShell";
+import { useCachedResource } from "@/hooks/useCachedResource";
 import { getReport, needsSignIn, speak } from "@/lib/api";
 import { callHref, formatDuration, MISSIONS, MODE_LABEL, sessionTitle } from "@/lib/practice";
 import type { CallReport, ReportMistake, ReportTurn, Scores } from "@/types/bolenglish";
@@ -189,23 +190,30 @@ function Inspector({ picked, onClose }: { picked: Picked | null; onClose?: () =>
 export function ReportView() {
   const router = useRouter();
   const { callId } = useParams<{ callId: string }>();
-  const [report, setReport] = useState<CallReport | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [picked, setPicked] = useState<Picked | null>(null);
-  const [sheet, setSheet] = useState(false);
-
+  // Finished calls are cached in the browser, so a scorecard opens instantly the second time.
+  const res = useCachedResource<CallReport>(callId ? `report.${callId}` : null, () => getReport(callId),
+                                            (r) => Boolean(r.call.ended_at));
+  const report = res.data;
+  const error = res.error && !needsSignIn(res.error) && !report ? res.error.message : null;
   useEffect(() => {
-    getReport(callId).then((r) => {
-      setReport(r);
-      const first = r.turns.find((t) => t.mistakes.length);
-      if (first) setPicked({ turn: first, mistake: first.mistakes[0] });
-    }).catch((e) => {
-      if (needsSignIn(e)) router.replace(`/login?next=/report/${callId}`);
-      else setError(e instanceof Error ? e.message : String(e));
-    });
-  }, [callId, router]);
+    if (needsSignIn(res.error)) router.replace(`/login?next=/report/${callId}`);
+  }, [res.error, callId, router]);
 
-  const pick = (p: Picked) => { setPicked(p); setSheet(true); };
+  // The chosen phrase as (turn, position), so it survives the cached copy being replaced by fresh data.
+  const [pickedKey, setPickedKey] = useState<{ turn: number; i: number } | null>(null);
+  const [sheet, setSheet] = useState(false);
+  const picked = useMemo<Picked | null>(() => {
+    if (!report) return null;
+    const turn = pickedKey ? report.turns.find((t) => t.turn_no === pickedKey.turn)
+      : report.turns.find((t) => t.mistakes.length);
+    const mistake = turn?.mistakes[pickedKey?.i ?? 0];
+    return turn && mistake ? { turn, mistake } : null;
+  }, [report, pickedKey]);
+
+  const pick = (p: Picked) => {
+    setPickedKey({ turn: p.turn.turn_no, i: p.turn.mistakes.indexOf(p.mistake) });
+    setSheet(true);
+  };
   const again = report ? callHref({
     mode: report.call.mode, scenario: report.call.scenario, level: report.call.level, topic: report.call.topic ?? undefined,
   }) : "/";
