@@ -54,9 +54,7 @@ export default function LoginPage() {
   return (
     <div className="scroll-quiet relative h-dvh overflow-y-auto">
       {/* The pool floor behind everything; the card floats above it. */}
-      <div className="fixed inset-0">
-        <CausticsCanvas theme={theme} interactive />
-      </div>
+      <CausticsCanvas theme={theme} interactive className="fixed inset-0" />
 
       <header className="relative z-10 flex items-center justify-between px-6 py-5 sm:px-10">
         <Wordmark />

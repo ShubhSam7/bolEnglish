@@ -1,16 +1,18 @@
 "use client";
 
-import { ArrowRight, Target } from "lucide-react";
+import { ArrowRight, Pointer, PointerOff, Target } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { AcousticOrb } from "@/components/AcousticOrb";
 import { AppShell } from "@/components/AppShell";
 import { CallDock } from "@/components/CallDock";
+import { CausticsCanvas } from "@/components/CausticsCanvas";
 import { LiveCaptions } from "@/components/LiveCaptions";
 import { PillSelect } from "@/components/PillSelect";
 import { StuckHint } from "@/components/StuckHint";
+import { useTheme } from "@/components/ThemeProvider";
 import { TutorAvatar } from "@/components/TutorAvatar";
 import { useMediaQuery, useStoredString } from "@/hooks/useBrowserState";
 import { useCallSession, type CallSession } from "@/hooks/useCallSession";
@@ -81,7 +83,7 @@ function SessionBar({ mode, subject, topic, topics, level, onTopic, onLevel, edi
 }) {
   if (!editable) {
     return (
-      <div className="mt-6 flex h-10 max-w-full items-center gap-3 rounded-full border border-hairline bg-surface pl-4 pr-1.5 text-sm shadow-[var(--shadow)]">
+      <div className="float-pill flex h-10 max-w-full items-center gap-3 rounded-full border border-hairline bg-surface pl-4 pr-1.5 text-sm">
         {mode !== "free" && (
           <span className="shrink-0 font-mono text-[11px] uppercase tracking-[0.14em] text-accent">{MODE_LABEL[mode]}</span>
         )}
@@ -95,7 +97,7 @@ function SessionBar({ mode, subject, topic, topics, level, onTopic, onLevel, edi
   const topicOptions = [{ value: ANYTHING, label: "Any topic" },
     ...[...new Set([...topics, ...(topic ? [topic] : [])])].map((t) => ({ value: t, label: t }))];
   return (
-    <div className="mt-6 flex w-full max-w-md flex-col items-center gap-3">
+    <div className="mt-3 flex w-full max-w-md flex-col items-center gap-3">
       {/* Free talk needs no label; sprints and missions say what they are. */}
       {mode !== "free" && (
         <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-accent">
@@ -149,7 +151,9 @@ function TutorPicker({ value, onChange }: { value: string; onChange: (id: string
  */
 export function CallStudio() {
   const router = useRouter();
+  const { theme } = useTheme();
   const call = useCallSession();
+  const [touch, setTouch] = useState(true);
   const opts = useCallParams();
   const [tutorId, setTutorId] = useStoredString(TUTOR_KEY, DEFAULT_TUTOR);
   const orb = useMediaQuery("(max-width: 639px)") ? ORB_PHONE : ORB;
@@ -190,17 +194,43 @@ export function CallStudio() {
     reset();
   }, [summaryCallId, router, reset, userId]);
 
+  // The water breathes with whoever is talking (RMS levels are small: scale them up, cap at 1).
+  const { getLevels } = call;
+  const audioLevel = useCallback(() => {
+    const l = getLevels();
+    return Math.min(1, Math.max(l.mic, l.tutor) * 3.5);
+  }, [getLevels]);
+
   const subject = mission?.title ?? (topic || (opts.mode === "free" ? "Any topic" : "Your day"));
   const scorecardId = !call.inCall && !summaryCallId && call.callId && call.cards.length > 0 ? call.callId : null;
   const unsaved = call.summary && !call.summary.call_id;
 
   return (
     <AppShell locked={call.inCall} scroll={false}>
+      {/* The canvas sits directly in this box so taps anywhere on the stage still make ripples. */}
+      <div className="relative h-full">
+      <CausticsCanvas theme={theme} interactive={touch} audioLevel={audioLevel} className="absolute inset-0" />
       <div className="relative flex h-full flex-col items-center overflow-y-auto px-5">
-        <SessionBar mode={opts.mode} subject={subject} topic={topic} topics={profile?.topics ?? []}
-                    level={chosenLevel} onTopic={setTopic} onLevel={setLevel} editable={idle}
-                    timer={sprint ? clock(live ? remaining : SPRINT_SECS) : clock(elapsed)}
-                    timerUrgent={sprint && live && remaining <= 10} />
+        <div className="flex w-full items-center justify-between gap-3 pt-4">
+          <div className="min-w-0">
+            {!idle && (
+              <SessionBar mode={opts.mode} subject={subject} topic={topic} topics={profile?.topics ?? []}
+                          level={chosenLevel} onTopic={setTopic} onLevel={setLevel} editable={false}
+                          timer={sprint ? clock(live ? remaining : SPRINT_SECS) : clock(elapsed)}
+                          timerUrgent={sprint && live && remaining <= 10} />
+            )}
+          </div>
+          <button type="button" onClick={() => setTouch(!touch)} aria-pressed={touch}
+                  title={touch ? "Water reacts to your touch" : "Water ignores touch"}
+                  className="flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-hairline bg-surface/90 px-3 text-xs text-muted hover:text-ink">
+            {touch ? <Pointer size={13} /> : <PointerOff size={13} />} Touch {touch ? "on" : "off"}
+          </button>
+        </div>
+        {idle && (
+          <SessionBar mode={opts.mode} subject={subject} topic={topic} topics={profile?.topics ?? []}
+                      level={chosenLevel} onTopic={setTopic} onLevel={setLevel} editable
+                      timer={sprint ? clock(SPRINT_SECS) : clock(0)} timerUrgent={false} />
+        )}
 
         {/* What this session asks of you, until the conversation is flowing */}
         {!live && ((sprint && opts.prompt) || mission) && (
@@ -226,9 +256,9 @@ export function CallStudio() {
                            className={`rounded-full transition-opacity duration-300 ${call.state === "connecting" ? "opacity-60" : ""}`} />
             </div>
           </div>
-          <p className="mt-1 display text-2xl">{tutor.name}</p>
-          <p className="text-xs text-faint">{tutor.accent}</p>
-          <p className="mt-3 text-[15px] text-ink" aria-live="polite">{statusText(call, tutor.name)}</p>
+          <p className="display float-text mt-1 text-2xl">{tutor.name}</p>
+          <p className="text-xs text-muted">{tutor.accent}</p>
+          <p className="mt-3 rounded-full bg-surface/85 px-3.5 py-1 font-mono text-[12px] text-ink" aria-live="polite">{statusText(call, tutor.name)}</p>
           <p className={`min-h-5 text-sm text-correction ${call.error ? "" : "invisible"}`} role="alert">{call.error}</p>
           {scorecardId && (
             <Link href={`/report/${scorecardId}`} onClick={reset} className="flex items-center gap-1.5 text-sm text-accent hover:underline">
@@ -252,11 +282,12 @@ export function CallStudio() {
         </div>
 
         {/* In the page flow and stuck to the bottom: it never covers the tutor cards or captions. */}
-        <CallDock className="sticky bottom-0 w-full shrink-0 bg-canvas pb-4 pt-3"
+        <CallDock className="sticky bottom-0 w-full shrink-0 pb-4 pt-3"
                   state={call.state} muted={call.muted} captionsOn={call.captionsOn}
                   onStart={() => call.start({ ...opts, topic: topic || undefined, level: chosenLevel, tutor: tutor.id })}
                   onEnd={call.end}
                   onToggleMute={call.toggleMute} onToggleCaptions={call.toggleCaptions} />
+      </div>
       </div>
     </AppShell>
   );

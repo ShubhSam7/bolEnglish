@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
 import { AppShell } from "@/components/AppShell";
+import { SectionHead } from "@/components/Editorial";
 import { useCachedResource } from "@/hooks/useCachedResource";
 import { getProgress, needsSignIn } from "@/lib/api";
 import { formatDuration, MODE_LABEL, sessionTitle } from "@/lib/practice";
@@ -95,6 +96,28 @@ function CallRow({ c, recent }: { c: CallTrend; recent?: RecentCall }) {
   );
 }
 
+/** Seven dots, oldest first: filled = a day with practice. */
+function WeekDots({ days }: { days: boolean[] }) {
+  const today = new Date();
+  return (
+    <div className="flex items-end gap-2.5" aria-label="Practice in the last 7 days">
+      {days.map((on, i) => {
+        const d = new Date(today);
+        d.setDate(today.getDate() - (days.length - 1 - i));
+        return (
+          <div key={i} className="flex flex-col items-center gap-1.5">
+            <span title={d.toDateString()}
+                  className={`h-3.5 w-3.5 rounded-full border ${on ? "border-accent bg-accent" : "border-hairline-strong"} ${
+                    i === days.length - 1 ? "ring-2 ring-accent-soft ring-offset-2 ring-offset-[var(--bg)]" : ""
+                  }`} />
+            <span className="font-mono text-[10px] text-faint">{d.toLocaleDateString(undefined, { weekday: "narrow" })}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function ProgressPage() {
   const router = useRouter();
   const res = useCachedResource<ProgressResponse>("progress", getProgress);
@@ -110,7 +133,7 @@ export default function ProgressPage() {
   return (
     <AppShell>
       <div className="mx-auto max-w-4xl px-5 pb-16 pt-8 sm:px-10 sm:pt-12">
-        <h1 className="display text-[clamp(40px,5vw,56px)] leading-none tracking-tight">Your progress</h1>
+        <h1 className="display text-[clamp(36px,5vw,52px)] leading-none">Your progress</h1>
         <p className="mt-3 text-sm text-muted">Last {data?.days ?? 30} days{data ? ` · ${data.user.name}` : ""}</p>
 
         {error && <p className="mt-8 text-sm text-correction">{error}</p>}
@@ -119,7 +142,10 @@ export default function ProgressPage() {
         )}
 
         {data && (
-          <div className="mt-10 grid grid-cols-2 gap-x-6 gap-y-6 sm:grid-cols-4">
+          <div className="mt-10 space-y-6">
+          <SectionHead index="01" title="This week"
+                       aside={data.active_days_7d ? <WeekDots days={data.active_days_7d} /> : undefined} />
+          <div className="grid grid-cols-2 gap-x-6 gap-y-6 sm:grid-cols-4">
             <div className="border-t border-hairline pt-3">
               <p className="flex items-center gap-2 font-mono text-3xl tabular-nums">
                 <Flame size={22} strokeWidth={1.75} className={data.streak_days ? "text-accent" : "text-faint"} />{data.streak_days}
@@ -130,36 +156,38 @@ export default function ProgressPage() {
             <Stat label="Sentences" value={data.sentences} />
             <Stat label="Mistakes logged" value={data.mistakes_total} />
           </div>
+          </div>
         )}
 
         {data && data.calls === 0 && (
           <div className="mt-12 rounded-2xl border border-hairline bg-surface p-8 text-center">
             <p className="display text-2xl">No calls yet.</p>
             <p className="mt-2 text-sm text-muted">Have a practice call; your mistakes and speaking speed will show up here.</p>
-            <Link href="/" className="mt-5 inline-flex h-10 items-center rounded-lg bg-cta px-5 text-sm font-medium text-on-cta">Go practise</Link>
+            <Link href="/" className="mt-5 inline-flex h-10 items-center rounded-full bg-cta px-5 text-sm font-medium text-on-cta">Go practise</Link>
           </div>
         )}
 
         {data && data.calls > 0 && (
           <>
-            <div className="mt-10 grid gap-4 sm:grid-cols-2">
+            <div className="mt-14 space-y-6">
+            <SectionHead index="02" title="Trends" aside="One bar per call, oldest first." />
+            <div className="grid gap-4 sm:grid-cols-2">
               <Bars label="Mistakes per sentence"
                     values={calls.map((c) => (c.sentences ? Math.round((c.mistakes / c.sentences) * 10) / 10 : null))} />
               <Bars label="Speaking speed" unit="wpm" values={calls.map((c) => c.avg_wpm)} />
             </div>
+            </div>
 
-            <section className="mt-14">
-              <h2 className="display text-3xl">Recurring mistakes</h2>
-              <p className="mt-1 text-sm text-faint">Grouped by pattern, most frequent first. &ldquo;Improving&rdquo; = none in the last 7 days.</p>
+            <section className="mt-14 space-y-2">
+              <SectionHead index="03" title="Recurring patterns" aside={<>Grouped by pattern, most frequent first. &ldquo;Improving&rdquo; = none in the last 7 days.</>} />
               {data.patterns.length === 0
                 ? <p className="mt-4 text-sm text-muted">No mistakes recorded. Impressive.</p>
                 : <ul className="mt-2">{data.patterns.slice(0, 12).map((p, i) => <PatternRow key={i} p={p} />)}</ul>}
             </section>
 
-            <section className="mt-14">
-              <h2 className="display text-3xl">Past calls</h2>
-              <p className="mt-1 text-sm text-faint">Score, session and date; open any call for its full scorecard.</p>
-              <ul className="mt-4 divide-y divide-hairline border-y border-hairline">
+            <section className="mt-14 space-y-4">
+              <SectionHead index="04" title="All calls" aside="Score, session and date; open any call for its full scorecard." />
+              <ul className=" divide-y divide-hairline border-y border-hairline">
                 {[...calls].reverse().map((c) => <CallRow key={c.call_id} c={c} recent={recentById.get(c.call_id)} />)}
               </ul>
             </section>

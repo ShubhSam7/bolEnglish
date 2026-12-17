@@ -297,6 +297,8 @@ export interface ProgressResponse {
   /** Consecutive days with at least one analysed sentence, counted in the learner's time zone. */
   streak_days: number;
   today_minutes: number;
+  /** The last seven days in the learner's time zone, oldest first: true = practised that day. */
+  active_days_7d?: boolean[];
   recent_calls: RecentCall[];
 }
 

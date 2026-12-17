@@ -344,8 +344,8 @@ export function LandingPage() {
             ))}
           </nav>
           <div className="flex items-center gap-2.5">
-            <ThemeSwitcher compact value={theme} onChange={setTheme} className="sm:hidden" />
-            <ThemeSwitcher value={theme} onChange={setTheme} className="hidden sm:inline-flex" />
+            <span className="sm:hidden"><ThemeSwitcher compact value={theme} onChange={setTheme} /></span>
+            <span className="hidden sm:block"><ThemeSwitcher value={theme} onChange={setTheme} /></span>
             <Link href="/login" className="hidden h-9 items-center rounded-full bg-cta px-4 text-sm font-medium text-on-cta hover:opacity-90 sm:flex">
               Start Practicing
             </Link>

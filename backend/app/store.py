@@ -230,11 +230,13 @@ def streak_days(practice_days: set[date], today: date) -> int:
 
 
 def day_stats(calls: list[dict], tz: ZoneInfo, now: datetime) -> dict:
-    """streak_days and today_minutes. A practice day = a call with at least one analysed sentence."""
+    """streak_days, today_minutes and active_days_7d (the last seven days, oldest first, true = practised).
+    A practice day = a call with at least one analysed sentence."""
     today = now.astimezone(tz).date()
     practice_days = {c["started_at"].astimezone(tz).date() for c in calls if (c.get("turns") or 0) > 0}
     today_secs = sum(call_seconds(c) for c in calls if c["started_at"].astimezone(tz).date() == today)
-    return {"streak_days": streak_days(practice_days, today), "today_minutes": round(today_secs / 60, 1)}
+    return {"streak_days": streak_days(practice_days, today), "today_minutes": round(today_secs / 60, 1),
+            "active_days_7d": [today - timedelta(days=i) in practice_days for i in range(6, -1, -1)]}
 
 
 def recent_calls(calls: list[dict], turns: list[dict], mistakes: list[dict], limit: int = RECENT_CALLS) -> list[dict]:

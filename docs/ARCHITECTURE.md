@@ -87,7 +87,7 @@ flowchart LR
 | `POST /api/text` | Typed text (or Hinglish, "kaise bolun?") → tutor |
 | `POST/PATCH /api/offer` | WebRTC signalling for the call (see 1b); 401 without a valid session |
 | `GET /api/ice` | STUN/TURN servers for the browser's `RTCPeerConnection`, from env (signed-in users only) |
-| `GET /api/progress?tz=` | The signed-in learner's last 30 days: patterns with trends, per-call stats, `streak_days`, `today_minutes`, `recent_calls` with scores (see 1c, 1d) |
+| `GET /api/progress?tz=` | The signed-in learner's last 30 days: patterns with trends, per-call stats, `streak_days`, `today_minutes`, `active_days_7d`, `recent_calls` with scores (see 1c, 1d) |
 | `GET/PUT /api/profile` | Onboarding choices: 3-5 topics, level, daily goal; `onboarded_at` set on the first save |
 | `GET /api/calls/{id}/report` | Post-call scorecard for one of the learner's own calls (404 otherwise) |
 

@@ -85,7 +85,8 @@ def test_day_stats_uses_the_learners_time_zone_and_skips_empty_calls():
         call(datetime(2026, 12, 16, 19, 0, tzinfo=UTC), minutes=4),      # 00:30 on the 17th in IST
     ]
     s = store.day_stats(calls, IST, NOW)
-    assert s == {"streak_days": 2, "today_minutes": 13.0}
+    assert s == {"streak_days": 2, "today_minutes": 13.0,
+                 "active_days_7d": [False, False, False, False, False, True, True]}
     assert store.day_stats(calls, ZoneInfo("UTC"), NOW)["today_minutes"] == 9.0
 
 
