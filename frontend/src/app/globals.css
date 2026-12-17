@@ -25,7 +25,7 @@
   --caustic-floor: #06201f;
   --caustic-light: #3ea89d;
   --caustic-ripple: #67e8d8;
-  --float-shadow: rgba(0, 0, 0, 0.42);
+  --float-shadow: rgba(0, 0, 0, 0.34);
   --shadow: 0 1px 2px rgb(0 0 0 / 0.2), 0 14px 36px -18px rgb(0 0 0 / 0.6);
 }
 
@@ -46,7 +46,7 @@
   --caustic-floor: #cde5e4;
   --caustic-light: #ffffff;
   --caustic-ripple: #ffffff;
-  --float-shadow: rgba(11, 31, 30, 0.11);
+  --float-shadow: rgba(11, 31, 30, 0.07);
   --shadow: 0 1px 2px rgb(11 31 30 / 0.04), 0 12px 32px -16px rgb(11 31 30 / 0.22);
 }
 

@@ -14,7 +14,7 @@ export const LEVELS: { value: Level; label: string; hint: string }[] = [
   { value: "advanced", label: "Advanced", hint: "Natural, idiomatic English" },
 ];
 
-export const GOALS = [5, 10, 15, 20] as const;
+export const GOALS = [5, 10, 15] as const;
 
 // ---------------------------------------------------------------- sprint prompts
 const SPRINT_PROMPTS: Record<string, string[]> = {

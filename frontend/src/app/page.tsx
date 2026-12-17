@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
 import { AppShell } from "@/components/AppShell";
-import { Landing } from "@/components/Landing";
+import { LandingPage } from "@/components/LandingPage";
 import { PracticeHub } from "@/components/PracticeHub";
 import { useCachedResource } from "@/hooks/useCachedResource";
 import { getProfile, getProgress, needsSignIn } from "@/lib/api";
@@ -58,6 +58,6 @@ function SignedInHome({ name }: { name?: string }) {
 export default function Home() {
   const { data, isPending } = useSession();
   if (isPending) return <Loading />;
-  if (!data) return <Landing />;
+  if (!data) return <LandingPage />;
   return <SignedInHome name={data.user.name} />;
 }

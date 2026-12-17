@@ -75,12 +75,13 @@ export default function OnboardingPage() {
       <div className="mx-auto flex min-h-full max-w-3xl flex-col px-6 py-8 sm:px-10">
         <div className="flex items-center justify-between">
           <Wordmark />
-          <span className="font-mono text-xs text-faint">Step {step} of 2</span>
+          <span className="section-index">0{step} / 02</span>
         </div>
 
         {step === 1 ? (
           <section className="my-auto py-12">
-            <h1 className="display text-[clamp(40px,6vw,60px)] leading-[1.02] tracking-tight">
+            <p className="section-index">01 · How it works</p>
+            <h1 className="display mt-4 text-[clamp(40px,6vw,60px)] leading-[1.02] tracking-tight">
               A quieter way to <span className="accent-serif text-accent">practise</span>.
             </h1>
             <p className="mt-4 max-w-xl text-[17px] leading-relaxed text-muted">
@@ -96,13 +97,14 @@ export default function OnboardingPage() {
               ))}
             </ul>
             <button type="button" onClick={() => setStep(2)}
-                    className="mt-12 flex h-12 items-center gap-2 rounded-lg bg-cta px-6 text-sm font-medium text-on-cta hover:opacity-90">
+                    className="mt-12 flex h-12 items-center gap-2 rounded-full bg-cta px-6 text-sm font-medium text-on-cta hover:opacity-90">
               Choose my topics <ArrowRight size={16} />
             </button>
           </section>
         ) : (
           <section className="py-12">
-            <h1 className="display text-[clamp(36px,5vw,52px)] leading-[1.05] tracking-tight">What do you like talking about?</h1>
+            <p className="section-index">02 · Your practice</p>
+            <h1 className="display mt-4 text-[clamp(36px,5vw,52px)] leading-[1.05] tracking-tight">What do you like talking about?</h1>
             <p className="mt-3 text-muted">
               Pick {MIN_TOPICS} to {MAX_TOPICS}. Your tutor brings these up and your sprints draw from them.
               <span className="ml-2 font-mono text-sm tabular-nums text-ink">{topics.length}/{MAX_TOPICS}</span>
@@ -164,7 +166,7 @@ export default function OnboardingPage() {
                 <ArrowLeft size={16} /> Back
               </button>
               <button type="button" onClick={save} disabled={!ready || busy}
-                      className="flex h-12 items-center gap-2 rounded-lg bg-cta px-6 text-sm font-medium text-on-cta hover:opacity-90 disabled:opacity-40">
+                      className="flex h-12 items-center gap-2 rounded-full bg-cta px-6 text-sm font-medium text-on-cta hover:opacity-90 disabled:opacity-40">
                 {busy ? <Loader2 size={16} className="animate-spin" /> : null}
                 Start practising <ArrowRight size={16} />
               </button>
