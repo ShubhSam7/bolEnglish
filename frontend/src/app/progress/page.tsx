@@ -110,7 +110,7 @@ export default function ProgressPage() {
   return (
     <AppShell>
       <div className="mx-auto max-w-4xl px-5 pb-16 pt-8 sm:px-10 sm:pt-12">
-        <h1 className="font-serif text-[clamp(40px,5vw,56px)] leading-none tracking-tight">Your progress</h1>
+        <h1 className="display text-[clamp(40px,5vw,56px)] leading-none tracking-tight">Your progress</h1>
         <p className="mt-3 text-sm text-muted">Last {data?.days ?? 30} days{data ? ` · ${data.user.name}` : ""}</p>
 
         {error && <p className="mt-8 text-sm text-correction">{error}</p>}
@@ -134,9 +134,9 @@ export default function ProgressPage() {
 
         {data && data.calls === 0 && (
           <div className="mt-12 rounded-2xl border border-hairline bg-surface p-8 text-center">
-            <p className="font-serif text-2xl">No calls yet.</p>
+            <p className="display text-2xl">No calls yet.</p>
             <p className="mt-2 text-sm text-muted">Have a practice call; your mistakes and speaking speed will show up here.</p>
-            <Link href="/" className="mt-5 inline-flex h-10 items-center rounded-lg bg-accent px-5 text-sm font-medium text-on-accent">Go practise</Link>
+            <Link href="/" className="mt-5 inline-flex h-10 items-center rounded-lg bg-cta px-5 text-sm font-medium text-on-cta">Go practise</Link>
           </div>
         )}
 
@@ -149,7 +149,7 @@ export default function ProgressPage() {
             </div>
 
             <section className="mt-14">
-              <h2 className="font-serif text-3xl">Recurring mistakes</h2>
+              <h2 className="display text-3xl">Recurring mistakes</h2>
               <p className="mt-1 text-sm text-faint">Grouped by pattern, most frequent first. &ldquo;Improving&rdquo; = none in the last 7 days.</p>
               {data.patterns.length === 0
                 ? <p className="mt-4 text-sm text-muted">No mistakes recorded. Impressive.</p>
@@ -157,7 +157,7 @@ export default function ProgressPage() {
             </section>
 
             <section className="mt-14">
-              <h2 className="font-serif text-3xl">Past calls</h2>
+              <h2 className="display text-3xl">Past calls</h2>
               <p className="mt-1 text-sm text-faint">Score, session and date; open any call for its full scorecard.</p>
               <ul className="mt-4 divide-y divide-hairline border-y border-hairline">
                 {[...calls].reverse().map((c) => <CallRow key={c.call_id} c={c} recent={recentById.get(c.call_id)} />)}

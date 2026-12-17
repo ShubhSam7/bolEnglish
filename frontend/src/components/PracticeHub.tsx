@@ -50,7 +50,7 @@ function FreeTalkCard({ profile }: { profile: Profile }) {
           <Settings2 size={13} /> Edit topics
         </Link>
       </div>
-      <h2 className="mt-3 font-serif text-[40px] leading-[1.05] tracking-tight">Just talk. We&rsquo;ll take notes.</h2>
+      <h2 className="mt-3 display text-[40px] leading-[1.05] tracking-tight">Just talk. We&rsquo;ll take notes.</h2>
       <p className="mt-2 max-w-md text-[15px] text-muted">
         Pick a topic to start with, or let the conversation wander. Mistakes are logged quietly for your scorecard.
       </p>
@@ -78,7 +78,7 @@ function FreeTalkCard({ profile }: { profile: Profile }) {
           ))}
         </div>
         <Link href={callHref({ mode: "free", scenario: "free_talk", level, topic: topic ?? undefined })}
-              className="flex h-12 items-center gap-2 rounded-lg bg-accent px-6 text-sm font-medium text-on-accent hover:opacity-90">
+              className="flex h-12 items-center gap-2 rounded-lg bg-cta px-6 text-sm font-medium text-on-cta hover:opacity-90">
           <Phone size={16} strokeWidth={1.75} /> Start voice call
         </Link>
       </div>
@@ -101,7 +101,7 @@ function SprintCard({ profile }: { profile: Profile }) {
         </span>
       </div>
       <p className="mt-4 text-xs text-faint">{cur.topic}</p>
-      <p className="mt-1 font-serif text-[28px] leading-[1.15]">{cur.prompt}</p>
+      <p className="mt-1 display text-[28px] leading-[1.15]">{cur.prompt}</p>
       <div className="mt-auto flex items-center gap-2 pt-8">
         <button type="button" onClick={shuffle} disabled={prompts.length < 2} aria-label="Another prompt"
                 className="flex h-11 w-11 items-center justify-center rounded-lg border border-hairline text-muted hover:text-ink disabled:opacity-40">
@@ -126,7 +126,7 @@ function LessonDrawer({ lesson, practised, onPractised, onClose }: {
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-accent">{lesson.kind}</p>
-            <h2 className="mt-2 font-serif text-3xl leading-tight">{lesson.title}</h2>
+            <h2 className="mt-2 display text-3xl leading-tight">{lesson.title}</h2>
           </div>
           <button type="button" onClick={onClose} aria-label="Close" className="rounded-md p-2 text-faint hover:text-ink">
             <X size={18} />
@@ -173,7 +173,7 @@ function Lessons({ progress }: { progress: ProgressResponse | null }) {
   return (
     <section aria-labelledby="lessons">
       <div className="flex items-baseline justify-between">
-        <h2 id="lessons" className="font-serif text-3xl">Micro-lessons for you</h2>
+        <h2 id="lessons" className="display text-3xl">Micro-lessons for you</h2>
         <span className="font-mono text-xs text-faint">{lessons.filter((l) => practised.has(l.id)).length}/3 practised</span>
       </div>
       <div className="mt-5 grid gap-4 md:grid-cols-3">
@@ -204,7 +204,7 @@ function Lessons({ progress }: { progress: ProgressResponse | null }) {
 function Missions({ level }: { level: Level }) {
   return (
     <section aria-labelledby="missions">
-      <h2 id="missions" className="font-serif text-3xl">Roleplay missions</h2>
+      <h2 id="missions" className="display text-3xl">Roleplay missions</h2>
       <div className="mt-5 grid gap-4 md:grid-cols-3">
         {MISSIONS.map((m) => (
           <article key={m.scenario} className="flex flex-col rounded-2xl border border-hairline bg-surface p-5">
@@ -236,7 +236,7 @@ function RecentCalls({ progress }: { progress: ProgressResponse | null }) {
   return (
     <section aria-labelledby="recent">
       <div className="flex items-baseline justify-between">
-        <h2 id="recent" className="font-serif text-3xl">Recent calls</h2>
+        <h2 id="recent" className="display text-3xl">Recent calls</h2>
         <Link href="/progress" className="text-sm text-muted hover:text-ink">All progress</Link>
       </div>
       <ul className="mt-4 divide-y divide-hairline border-y border-hairline">
@@ -267,7 +267,7 @@ export function PracticeHub({ name, profile, progress }: {
           {new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}
           {profile.level && <span className="ml-3 capitalize">{scenarioLabel(profile.level)}</span>}
         </p>
-        <h1 className="font-serif text-[clamp(40px,5.5vw,60px)] leading-none tracking-tight">{greeting(name)}</h1>
+        <h1 className="display text-[clamp(40px,5.5vw,60px)] leading-none tracking-tight">{greeting(name)}</h1>
         <Telemetry progress={progress} goal={profile.daily_goal_mins} />
       </header>
 

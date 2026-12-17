@@ -5,12 +5,13 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
 import { Wordmark } from "@/components/AppShell";
-import { ThemeSwitcher } from "@/components/ThemeProvider";
+import { CausticsCanvas } from "@/components/CausticsCanvas";
+import { ThemeSwitcher, useTheme } from "@/components/ThemeProvider";
 import { signIn, signUp } from "@/lib/auth-client";
 
 type Mode = "signin" | "signup";
 
-const field = "h-11 w-full rounded-lg border border-hairline bg-surface px-3.5 text-[15px] text-ink outline-none transition-colors placeholder:text-faint focus:border-accent";
+const field = "h-11 w-full rounded-xl border border-hairline bg-canvas px-3.5 text-[15px] text-ink outline-none transition-colors placeholder:text-faint focus:border-accent";
 
 /** Where to go after signing in: the page the visitor wanted, never an outside URL. */
 function nextPath(): string {
@@ -26,6 +27,7 @@ const POINTS = [
 
 export default function LoginPage() {
   const router = useRouter();
+  const { theme } = useTheme();
   const [mode, setMode] = useState<Mode>("signin");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -50,36 +52,28 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="scroll-quiet grid h-dvh overflow-y-auto md:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-      <section className="hidden flex-col justify-between border-r border-hairline bg-surface px-12 py-10 md:flex">
-        <Wordmark />
-        <div className="max-w-md">
-          <h2 className="font-serif text-[52px] leading-[1.02] tracking-tight">
-            Practise English the way you <span className="italic text-accent">actually</span> speak.
-          </h2>
-          <ul className="mt-10 space-y-6">
-            {POINTS.map(([title, body]) => (
-              <li key={title} className="border-t border-hairline pt-4">
-                <p className="text-sm font-medium">{title}</p>
-                <p className="mt-1 text-sm leading-relaxed text-muted">{body}</p>
-              </li>
-            ))}
-          </ul>
-        </div>
-        <ThemeSwitcher />
-      </section>
+    <div className="scroll-quiet relative h-dvh overflow-y-auto">
+      {/* The pool floor behind everything; the card floats above it. */}
+      <div className="fixed inset-0">
+        <CausticsCanvas theme={theme} interactive />
+      </div>
 
-      <main className="flex min-h-full flex-col justify-center px-6 py-12 sm:px-12">
-        <div className="mx-auto w-full max-w-sm">
-          <Wordmark className="md:hidden" />
-          <h1 className="mt-8 font-serif text-4xl leading-tight md:mt-0">
-            {mode === "signup" ? "Create your account" : "Welcome back"}
+      <header className="relative z-10 flex items-center justify-between px-6 py-5 sm:px-10">
+        <Wordmark />
+        <ThemeSwitcher />
+      </header>
+
+      <main className="relative z-10 flex min-h-[calc(100%-5rem)] items-center justify-center px-5 pb-12 pt-4">
+        <div className="float-pill w-full max-w-[420px] rounded-[20px] border border-hairline bg-surface/95 p-7 backdrop-blur-[2px] sm:p-9">
+          <p className="section-index">{mode === "signup" ? "01 · New account" : "01 · Sign in"}</p>
+          <h1 className="display mt-3 text-[34px] leading-[1.05]">
+            {mode === "signup" ? <>Start <span className="accent-serif text-accent">speaking</span>.</> : <>Welcome <span className="accent-serif text-accent">back</span>.</>}
           </h1>
           <p className="mt-2 text-sm leading-relaxed text-muted">
             {mode === "signup" ? "Two minutes to set up, then your first call." : "Sign in to continue your practice."}
           </p>
 
-          <form onSubmit={submit} className="mt-8 space-y-3">
+          <form onSubmit={submit} className="mt-7 space-y-3">
             {mode === "signup" && (
               <input className={field} placeholder="Your name" autoComplete="name" required value={name}
                      onChange={(e) => setName(e.target.value)} />
@@ -91,7 +85,7 @@ export default function LoginPage() {
                    value={password} onChange={(e) => setPassword(e.target.value)} />
             {error && <p className="text-sm text-correction" role="alert">{error}</p>}
             <button type="submit" disabled={busy}
-                    className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-accent text-sm font-medium text-on-accent transition-opacity hover:opacity-90 disabled:opacity-50">
+                    className="flex h-11 w-full items-center justify-center gap-2 rounded-full bg-cta text-sm font-medium text-on-cta transition-opacity hover:opacity-90 disabled:opacity-50">
               {busy && <Loader2 size={16} className="animate-spin" />}
               {mode === "signup" ? "Create account" : "Sign in"}
             </button>
@@ -104,7 +98,14 @@ export default function LoginPage() {
               {mode === "signup" ? "Sign in" : "Create an account"}
             </button>
           </p>
-          <ThemeSwitcher className="mt-12 md:hidden" />
+
+          <ul className="mt-8 space-y-3 border-t border-hairline pt-5">
+            {POINTS.map(([title, body]) => (
+              <li key={title} className="text-xs leading-relaxed text-muted">
+                <span className="font-medium text-ink">{title}.</span> {body}
+              </li>
+            ))}
+          </ul>
         </div>
       </main>
     </div>

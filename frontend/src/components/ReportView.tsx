@@ -85,7 +85,7 @@ function Scorecard({ r }: { r: CallReport }) {
           {new Date(c.started_at).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
           <span className="ml-3 text-accent">{MODE_LABEL[c.mode]}</span>
         </p>
-        <h1 className="mt-3 font-serif text-[clamp(34px,4.5vw,48px)] leading-[1.05] tracking-tight">{title}</h1>
+        <h1 className="mt-3 display text-[clamp(34px,4.5vw,48px)] leading-[1.05] tracking-tight">{title}</h1>
         <div className="mt-6 flex items-end gap-3">
           <span className="font-mono text-[72px] leading-none tracking-tight tabular-nums">{r.scores.overall ?? "–"}</span>
           <span className="pb-2 font-mono text-sm text-faint">/ 100 overall</span>
@@ -150,7 +150,7 @@ function Inspector({ picked, onClose }: { picked: Picked | null; onClose?: () =>
   if (!picked) {
     return (
       <div className="rounded-2xl border border-hairline bg-surface p-6">
-        <p className="font-serif text-2xl">Hinglish coach</p>
+        <p className="display text-2xl">Hinglish coach</p>
         <p className="mt-2 text-sm leading-relaxed text-muted">
           Click any underlined phrase in the transcript to see what to say instead, and why.
         </p>
@@ -234,7 +234,7 @@ export function ReportView() {
 
         {error && (
           <div className="pt-16 text-center">
-            <p className="font-serif text-3xl">Scorecard not found.</p>
+            <p className="display text-3xl">Scorecard not found.</p>
             <p className="mt-2 text-sm text-muted">{error}</p>
           </div>
         )}
@@ -250,7 +250,7 @@ export function ReportView() {
             ) : (
               <div className="grid gap-10 pt-10 lg:grid-cols-[minmax(0,1fr)_360px]">
                 <section aria-label="Transcript">
-                  <h2 className="font-serif text-3xl">Transcript</h2>
+                  <h2 className="display text-3xl">Transcript</h2>
                   <p className="mt-1 text-sm text-muted">Underlined phrases were logged during the call.</p>
                   <ol className="mt-4">
                     {report.turns.map((t) => <TurnBlock key={t.turn_no} t={t} picked={picked} onPick={pick} />)}

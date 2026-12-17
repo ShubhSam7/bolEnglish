@@ -6,7 +6,7 @@ import { THEME_INIT_SCRIPT } from "@/lib/theme";
 
 import "./globals.css";
 
-// Editorial headings / UI and body / telemetry (timers, WPM, streaks, scores). globals.css maps these to
+// Editorial accents (italic) / headlines, UI and body / telemetry (timers, WPM, streaks, scores). globals.css maps these to
 // Tailwind's --font-serif, --font-sans and --font-mono.
 const serif = Instrument_Serif({ variable: "--font-instrument-serif", subsets: ["latin"], weight: "400",
                                  style: ["normal", "italic"] });

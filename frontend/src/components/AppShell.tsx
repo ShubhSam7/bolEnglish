@@ -1,11 +1,11 @@
 "use client";
 
-import { AudioLines, ChartLine, CircleUser, House, LogOut, X } from "lucide-react";
+import { AudioLines, ChartLine, CircleUser, House, LogOut, Moon, Sun, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 
-import { ThemeSwitcher } from "@/components/ThemeProvider";
+import { ThemeSwitcher, useTheme } from "@/components/ThemeProvider";
 import { signOut, useSession } from "@/lib/auth-client";
 import { clearUserCache } from "@/lib/cache";
 
@@ -31,10 +31,12 @@ function useSignOut() {
   };
 }
 
+/** Brand lockup: a small teal square (a tile of pool floor) and the name. */
 export function Wordmark({ className = "" }: { className?: string }) {
   return (
-    <Link href="/" className={`font-serif text-[26px] leading-none tracking-tight text-ink ${className}`}>
-      Bol<span className="italic text-accent">English</span>
+    <Link href="/" className={`flex items-center gap-2.5 text-[17px] font-semibold leading-none tracking-[-0.02em] text-ink ${className}`}>
+      <span aria-hidden className="h-3.5 w-3.5 rounded-[4px] bg-accent shadow-[inset_0_0_0_1px_rgba(255,255,255,0.18)]" />
+      BolEnglish
     </Link>
   );
 }
@@ -49,7 +51,7 @@ function Rail({ locked }: { locked: boolean }) {
     <aside className="fixed inset-y-0 left-0 z-30 hidden h-dvh w-[228px] flex-col border-r border-hairline bg-surface md:flex">
       <div className="px-6 pb-8 pt-7">
         <Wordmark />
-        <p className="mt-2 text-xs text-faint">Spoken English studio</p>
+        <p className="mt-2.5 font-mono text-[10px] uppercase tracking-[0.14em] text-faint">Spoken English studio</p>
       </div>
 
       <nav aria-label="Main" className="flex flex-col gap-0.5 px-3">
@@ -99,11 +101,12 @@ function MobileBar({ locked }: { locked: boolean }) {
   const { data } = useSession();
   const doSignOut = useSignOut();
   const [sheet, setSheet] = useState(false);
+  const { theme, setTheme } = useTheme();
   const user = data?.user;
 
   return (
     <>
-      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 grid h-[calc(4rem+env(safe-area-inset-bottom))] grid-cols-4 border-t border-hairline bg-surface pb-[env(safe-area-inset-bottom)] md:hidden">
+      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 grid h-[calc(4rem+env(safe-area-inset-bottom))] grid-cols-5 border-t border-hairline bg-surface pb-[env(safe-area-inset-bottom)] md:hidden">
         {NAV.map(({ href, label, icon: Icon }) => {
           const active = isActive(pathname, href);
           const off = locked && !active;
@@ -118,6 +121,12 @@ function MobileBar({ locked }: { locked: boolean }) {
             </Link>
           );
         })}
+        <button type="button" onClick={() => setTheme(theme === "day" ? "night" : "day")}
+                aria-label={theme === "day" ? "Switch to Night" : "Switch to Day"}
+                className="flex flex-col items-center justify-center gap-1 text-[11px] text-muted">
+          {theme === "day" ? <Moon size={19} strokeWidth={1.75} /> : <Sun size={19} strokeWidth={1.75} />}
+          {theme === "day" ? "Night" : "Day"}
+        </button>
         <button type="button" onClick={() => setSheet(true)} disabled={locked}
                 className="flex flex-col items-center justify-center gap-1 text-[11px] text-muted disabled:opacity-50">
           <CircleUser size={19} strokeWidth={1.75} /> You
@@ -130,7 +139,7 @@ function MobileBar({ locked }: { locked: boolean }) {
                   className="absolute inset-0 bg-black/40" />
           <div className="animate-card-in absolute inset-x-0 bottom-0 rounded-t-2xl border-t border-hairline bg-surface px-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-5">
             <div className="flex items-center justify-between">
-              <p className="font-serif text-2xl">You</p>
+              <p className="display text-2xl">You</p>
               <button type="button" onClick={() => setSheet(false)} aria-label="Close"
                       className="rounded-md p-2 text-faint hover:text-ink"><X size={18} /></button>
             </div>

@@ -1,88 +1,64 @@
 @import "tailwindcss";
 
 /*
- * BolEnglish design system: five themes on <html data-theme="...">, chosen in the left rail and kept in
- * localStorage ("bol.theme"; an inline script in layout.tsx sets it before first paint, so no flash).
- * Each theme defines the same raw variables; Tailwind's tokens below point at them, so every utility
- * (bg-surface, text-muted, border-hairline, text-accent, ...) follows the active theme.
+ * BolEnglish "Caustics Editorial": two themes on <html data-theme="day|night">, kept in localStorage
+ * ("bol.theme"; an inline script in layout.tsx sets it before first paint, so no flash). A section can pin its
+ * own theme with data-theme on a wrapper (the landing page does, until the visitor picks one): every value below
+ * cascades. Tailwind's tokens (bg-surface, text-muted, border-hairline, bg-cta...) point at these variables.
  */
 :root,
-[data-theme="obsidian"] {
+[data-theme="night"] {
   color-scheme: dark;
-  --bg: #0a0b0d;
-  --surface: #121417;
-  --surface-subtle: #181b20;
-  --border: rgb(255 255 255 / 0.08);
-  --text: #f4f4f5;
-  --muted: #8e929b;
-  --accent: #10b981;
-  --accent-soft: rgb(16 185 129 / 0.12);
-  --correction: #f87171;
-}
-
-[data-theme="midnight"] {
-  color-scheme: dark;
-  --bg: #0b1120;
-  --surface: #111827;
-  --surface-subtle: #1e293b;
-  --border: rgb(148 163 184 / 0.12);
-  --text: #f8fafc;
-  --muted: #94a3b8;
-  --accent: #f59e0b;
-  --accent-soft: rgb(245 158 11 / 0.12);
+  --bg: #051312;
+  --surface: #081c1b;
+  --surface-subtle: #0c2625;
+  --border: rgba(167, 243, 232, 0.1);
+  --text: #ecfdfb;
+  --muted: #7fa5a1;
+  --accent: #3ea89d;
+  --accent-soft: rgba(62, 168, 157, 0.14);
+  --cta-bg: #ecfdfb;
+  --cta-text: #051312;
   --correction: #fb7185;
+  --on-accent: #051312;
+  /* The water (components/CausticsCanvas.tsx reads the same values from lib/theme.ts). */
+  --caustic-floor: #06201f;
+  --caustic-light: #3ea89d;
+  --caustic-ripple: #67e8d8;
+  --float-shadow: rgba(0, 0, 0, 0.42);
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.2), 0 14px 36px -18px rgb(0 0 0 / 0.6);
 }
 
-[data-theme="cobalt"] {
+[data-theme="day"] {
   color-scheme: light;
-  --bg: #f8f8f6;
+  --bg: #f7fafa;
   --surface: #ffffff;
-  --surface-subtle: #f1f1ee;
-  --border: rgb(15 23 42 / 0.09);
-  --text: #0f172a;
-  --muted: #64748b;
-  --accent: #1d4ed8;
-  --accent-soft: rgb(29 78 216 / 0.08);
-  --correction: #dc2626;
-}
-
-[data-theme="matcha"] {
-  color-scheme: light;
-  --bg: #f3f4ee;
-  --surface: #fafbf7;
-  --surface-subtle: #e9ece1;
-  --border: rgb(28 43 22 / 0.1);
-  --text: #1c2b16;
-  --muted: #5b6b54;
-  --accent: #3f6212;
-  --accent-soft: rgb(63 98 18 / 0.1);
-  --correction: #b45309;
-}
-
-[data-theme="paper"] {
-  color-scheme: light;
-  --bg: #f7f6f2;
-  --surface: #ffffff;
-  --surface-subtle: #efece6;
-  --border: rgb(28 25 23 / 0.09);
-  --text: #1c1917;
-  --muted: #78716c;
-  --accent: #0f766e;
-  --accent-soft: rgb(15 118 110 / 0.09);
+  --surface-subtle: #eef5f5;
+  --border: rgba(11, 31, 30, 0.09);
+  --text: #0b1f1e;
+  --muted: #526867;
+  --accent: #0f8b7d;
+  --accent-soft: rgba(15, 139, 125, 0.1);
+  --cta-bg: #111818;
+  --cta-text: #ffffff;
   --correction: #c2410c;
+  --on-accent: #ffffff;
+  --caustic-floor: #cde5e4;
+  --caustic-light: #ffffff;
+  --caustic-ripple: #ffffff;
+  --float-shadow: rgba(11, 31, 30, 0.11);
+  --shadow: 0 1px 2px rgb(11 31 30 / 0.04), 0 12px 32px -16px rgb(11 31 30 / 0.22);
 }
 
-/* Derived from each theme, so components never hard-code a palette. */
-:root {
+/* Derived from each theme, so components never hard-code a palette. Declared on every theme scope so a nested
+   data-theme wrapper re-derives them from its own values. */
+:root, [data-theme] {
   --border-strong: color-mix(in srgb, var(--text) 16%, transparent);
   --faint: color-mix(in srgb, var(--muted) 72%, var(--bg));
   --hover: color-mix(in srgb, var(--text) 5%, transparent);
   --press: color-mix(in srgb, var(--text) 9%, transparent);
-  --on-accent: var(--bg);
   --correction-soft: color-mix(in srgb, var(--correction) 12%, transparent);
-  --shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 12px 32px -16px rgb(0 0 0 / 0.28);
 }
-[data-theme="cobalt"], [data-theme="matcha"], [data-theme="paper"] { --on-accent: #ffffff; }
 
 @theme inline {
   --color-canvas: var(--bg);
@@ -97,6 +73,8 @@
   --color-accent: var(--accent);
   --color-accent-soft: var(--accent-soft);
   --color-on-accent: var(--on-accent);
+  --color-cta: var(--cta-bg);
+  --color-on-cta: var(--cta-text);
   --color-correction: var(--correction);
   --color-correction-soft: var(--correction-soft);
   --color-hover: var(--hover);
@@ -108,10 +86,36 @@
 }
 
 html,
-body {
+body,
+[data-theme] {
   background: var(--bg);
   color: var(--text);
 }
+
+/* Headlines: Plus Jakarta Sans, tight. Instrument Serif italic is the occasional editorial accent (.accent-serif). */
+.display {
+  font-family: var(--font-sans);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+.accent-serif {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+}
+
+/* Editorial section index: "01" in muted mono over a hairline. */
+.section-index {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: var(--faint);
+}
+
+/* Things floating above the water cast a soft offset shadow on the pool floor. */
+.float-text { text-shadow: 16px 30px 7px var(--float-shadow); }
+.float-pill { box-shadow: 16px 30px 7px var(--float-shadow); }
 
 body {
   font-family: var(--font-sans);

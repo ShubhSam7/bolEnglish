@@ -68,7 +68,7 @@ export function CallDock({ state, muted, captionsOn, onStart, onEnd, onToggleMut
           disabled={state === "ending"}
           aria-label={inCall ? "End call" : "Start call"}
           className={`mx-1 flex h-12 items-center gap-2 rounded-full px-6 text-sm font-medium transition-opacity hover:opacity-90 disabled:opacity-60 ${
-            inCall ? "bg-correction text-white" : "bg-accent text-on-accent"
+            inCall ? "bg-correction text-white" : "bg-cta text-on-cta"
           }`}
         >
           {busy ? <Loader2 size={18} className="animate-spin" />

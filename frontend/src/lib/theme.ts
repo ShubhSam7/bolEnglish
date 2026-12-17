@@ -1,31 +1,38 @@
 /**
- * The five themes. CSS values live in globals.css; this file holds their names, the swatch colours shown in
- * the switcher, and a tiny external store over <html data-theme> + localStorage.
+ * Day & Night. CSS values live in globals.css; this file holds the names, the water colours for
+ * CausticsCanvas, and a tiny external store over <html data-theme> + localStorage.
  */
 
 export const THEMES = [
-  { id: "obsidian", name: "Obsidian Titanium", bg: "#0A0B0D", accent: "#10B981" },
-  { id: "midnight", name: "Midnight Slate", bg: "#0B1120", accent: "#F59E0B" },
-  { id: "cobalt", name: "Swiss Cobalt", bg: "#F8F8F6", accent: "#1D4ED8" },
-  { id: "matcha", name: "Matcha & Oat", bg: "#F3F4EE", accent: "#3F6212" },
-  { id: "paper", name: "Warm Paper", bg: "#F7F6F2", accent: "#0F766E" },
+  { id: "day", name: "Day" },
+  { id: "night", name: "Night" },
 ] as const;
 
 export type ThemeId = (typeof THEMES)[number]["id"];
-export const DEFAULT_THEME: ThemeId = "obsidian";
+export const DEFAULT_THEME: ThemeId = "night";
 export const THEME_KEY = "bol.theme";
 
 const IDS: readonly string[] = THEMES.map((t) => t.id);
 export const isTheme = (v: unknown): v is ThemeId => typeof v === "string" && IDS.includes(v);
 
+/** Themes from the earlier five-theme switcher, mapped to the nearest of the two. */
+const LEGACY: Record<string, ThemeId> = { obsidian: "night", midnight: "night", cobalt: "day", matcha: "day", paper: "day" };
+
+/** The water under the studio, per theme: floor colour, caustic light, ripple highlight, light strength. */
+export const WATER: Record<ThemeId, { floor: string; light: string; ripple: string; strength: number }> = {
+  day: { floor: "#CDE5E4", light: "#FFFFFF", ripple: "#FFFFFF", strength: 0.95 },
+  night: { floor: "#06201F", light: "#3EA89D", ripple: "#67E8D8", strength: 0.7 },
+};
+
 /**
- * Runs in <head> before the first paint, so a light theme never flashes dark (or the other way round).
- * Kept dependency-free and tiny; it must match isTheme/THEME_KEY above.
+ * Runs in <head> before the first paint, so Day never flashes Night (or the other way round). Kept
+ * dependency-free and tiny; it must match isTheme/THEME_KEY/LEGACY above. data-theme-chosen marks a theme the
+ * learner picked themselves (the landing page shows Day until then).
  */
-export const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem(${JSON.stringify(THEME_KEY)});`
-  + `if(${JSON.stringify(IDS)}.indexOf(t)<0)t=${JSON.stringify(DEFAULT_THEME)};`
-  + `document.documentElement.dataset.theme=t}catch(e){document.documentElement.dataset.theme=`
-  + `${JSON.stringify(DEFAULT_THEME)}}})()`;
+export const THEME_INIT_SCRIPT = `(function(){var d=document.documentElement,t=null;try{t=localStorage.getItem(`
+  + `${JSON.stringify(THEME_KEY)})}catch(e){}var l=${JSON.stringify(LEGACY)};if(l[t])t=l[t];`
+  + `if(${JSON.stringify(IDS)}.indexOf(t)<0){t=${JSON.stringify(DEFAULT_THEME)}}else{d.dataset.themeChosen="1"}`
+  + `d.dataset.theme=t})()`;
 
 /** Resolved colours of the active theme, for canvas drawing (CSS variables don't reach a 2D context). */
 export interface ThemeColors {
@@ -38,11 +45,13 @@ export interface ThemeColors {
 }
 
 const FALLBACK_COLORS: ThemeColors = {
-  bg: "#0A0B0D", surface: "#121417", text: "#F4F4F5", muted: "#8E929B", accent: "#10B981", correction: "#F87171",
+  bg: "#051312", surface: "#081C1B", text: "#ECFDFB", muted: "#7FA5A1", accent: "#3EA89D", correction: "#FB7185",
 };
 
 export interface ThemeSnapshot {
   theme: ThemeId;
+  /** True once the learner has picked a theme (stored), false while it is the default. */
+  chosen: boolean;
   colors: ThemeColors;
 }
 
@@ -52,11 +61,13 @@ let cached: ThemeSnapshot | null = null;
 function read(): ThemeSnapshot {
   const attr = document.documentElement.dataset.theme;
   const theme = isTheme(attr) ? attr : DEFAULT_THEME;
-  if (cached?.theme === theme) return cached;
+  const chosen = document.documentElement.dataset.themeChosen === "1";
+  if (cached?.theme === theme && cached.chosen === chosen) return cached;
   const css = getComputedStyle(document.documentElement);
   const v = (name: string, fb: string) => css.getPropertyValue(name).trim() || fb;
   cached = {
     theme,
+    chosen,
     colors: {
       bg: v("--bg", FALLBACK_COLORS.bg), surface: v("--surface", FALLBACK_COLORS.surface),
       text: v("--text", FALLBACK_COLORS.text), muted: v("--muted", FALLBACK_COLORS.muted),
@@ -66,7 +77,7 @@ function read(): ThemeSnapshot {
   return cached;
 }
 
-const SERVER_SNAPSHOT: ThemeSnapshot = { theme: DEFAULT_THEME, colors: FALLBACK_COLORS };
+const SERVER_SNAPSHOT: ThemeSnapshot = { theme: DEFAULT_THEME, chosen: false, colors: FALLBACK_COLORS };
 
 export const themeStore = {
   subscribe(onChange: () => void) {
@@ -81,6 +92,7 @@ export const themeStore = {
   getServerSnapshot: () => SERVER_SNAPSHOT,
   set(theme: ThemeId) {
     document.documentElement.dataset.theme = theme;
+    document.documentElement.dataset.themeChosen = "1";
     try { localStorage.setItem(THEME_KEY, theme); } catch { /* private mode: theme just won't persist */ }
     window.dispatchEvent(new Event(EVENT));
   },

@@ -205,7 +205,7 @@ export function CallStudio() {
         {/* What this session asks of you, until the conversation is flowing */}
         {!live && ((sprint && opts.prompt) || mission) && (
           <div className="mt-6 max-w-xl text-center">
-            {sprint && opts.prompt && <p className="font-serif text-[28px] leading-tight">{opts.prompt}</p>}
+            {sprint && opts.prompt && <p className="display text-[28px] leading-tight">{opts.prompt}</p>}
             {mission && (
               <ul className="inline-flex flex-col gap-1.5 text-left text-sm text-muted">
                 {mission.objectives.map((o) => (
@@ -226,7 +226,7 @@ export function CallStudio() {
                            className={`rounded-full transition-opacity duration-300 ${call.state === "connecting" ? "opacity-60" : ""}`} />
             </div>
           </div>
-          <p className="mt-1 font-serif text-2xl">{tutor.name}</p>
+          <p className="mt-1 display text-2xl">{tutor.name}</p>
           <p className="text-xs text-faint">{tutor.accent}</p>
           <p className="mt-3 text-[15px] text-ink" aria-live="polite">{statusText(call, tutor.name)}</p>
           <p className={`min-h-5 text-sm text-correction ${call.error ? "" : "invisible"}`} role="alert">{call.error}</p>

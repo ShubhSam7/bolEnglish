@@ -39,7 +39,7 @@ function SignedInHome({ name }: { name?: string }) {
     return (
       <AppShell>
         <div className="mx-auto max-w-xl px-6 pt-24 text-center">
-          <p className="font-serif text-3xl">Can&rsquo;t reach the studio.</p>
+          <p className="display text-3xl">Can&rsquo;t reach the studio.</p>
           <p className="mt-3 text-sm text-muted">{profileRes.error.message}</p>
         </div>
       </AppShell>
