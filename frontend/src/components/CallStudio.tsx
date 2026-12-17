@@ -73,10 +73,10 @@ function BarSelect({ label, value, onChange, options }: {
   label: string; value: string; onChange: (v: string) => void; options: { value: string; label: string }[];
 }) {
   return (
-    <label className="relative flex h-full items-center px-3 text-sm text-ink hover:bg-hover">
+    <label className="relative flex h-full min-w-0 items-center px-3 text-sm text-ink hover:bg-hover">
       <span className="sr-only">{label}</span>
       <select value={value} onChange={(e) => onChange(e.target.value)}
-              className="cursor-pointer appearance-none bg-transparent pr-5 outline-none [&>option]:bg-surface">
+              className="w-full min-w-0 cursor-pointer appearance-none truncate bg-transparent pr-5 outline-none [&>option]:bg-surface">
         {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
       <ChevronDown size={14} className="pointer-events-none absolute right-3 text-faint" />
@@ -106,9 +106,12 @@ function SessionBar({ mode, subject, topic, topics, level, onTopic, onLevel, edi
         ? <BarSelect label="Level" value={level} onChange={(v) => onLevel(v as Level)}
                      options={LEVELS.map((l) => ({ value: l.value, label: l.label }))} />
         : <span className="hidden shrink-0 items-center px-3 text-muted sm:flex">{LEVELS.find((l) => l.value === level)?.label}</span>}
-      <span className={`flex shrink-0 items-center pl-3 pr-4 font-mono text-xs tabular-nums ${timerUrgent ? "text-correction" : "text-muted"}`}>
-        {timer}
-      </span>
+      {/* The timer only means something once the call is on (a sprint shows its 60 s before too). */}
+      {(!editable || mode === "sprint") && (
+        <span className={`flex shrink-0 items-center pl-3 pr-4 font-mono text-xs tabular-nums ${timerUrgent ? "text-correction" : "text-muted"}`}>
+          {timer}
+        </span>
+      )}
     </div>
   );
 }
@@ -119,7 +122,7 @@ function TutorPicker({ value, onChange }: { value: string; onChange: (id: string
     <div className="w-full max-w-2xl">
       <p className="mb-3 text-center font-mono text-[11px] uppercase tracking-[0.14em] text-faint">Choose your tutor</p>
       {/* Phones: one swipeable row; wider screens: a grid that wraps to the space beside the menu. */}
-      <div className="-mx-5 flex snap-x gap-2 overflow-x-auto px-5 pb-1 sm:mx-0 sm:grid sm:grid-cols-[repeat(auto-fit,minmax(10.5rem,1fr))] sm:overflow-visible sm:px-0"
+      <div className="-mx-5 flex snap-x gap-2 overflow-x-auto px-5 pb-1 [scrollbar-width:none] sm:mx-0 sm:grid sm:grid-cols-[repeat(auto-fit,minmax(10.5rem,1fr))] sm:overflow-visible sm:px-0"
            role="radiogroup" aria-label="Tutor">
         {TUTORS.map((t) => {
           const on = t.id === value;
