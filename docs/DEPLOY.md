@@ -84,6 +84,9 @@ and rewrites every other `/api/*` to `BACKEND_URL` (Railway), so cookies and COR
 - **Live:** frontend https://bolenglish-snowy.vercel.app, backend https://api-production-e1443b8a.up.railway.app
   (`ALLOWED_ORIGINS` and `BETTER_AUTH_URL` set to the Vercel URL). Redeploy: `railway up --service api` from
   the repo root; `vercel deploy --prod` from `frontend/`.
+- **Regions (R16):** everything sits next to the Neon database in Singapore (`ap-southeast-1`): the Railway service
+  (`railway scale --service api southeast-asia=1 eu-west=0`; `railway.json` is ignored for regions) and Vercel
+  functions (`"regions": ["sin1"]` in `frontend/vercel.json`). Across continents every query cost ~1.5 s (R14).
 
 ## Path B: your Mac + a tunnel (quick test, no server)
 

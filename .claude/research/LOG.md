@@ -446,6 +446,20 @@ as Neon (Singapore), or move Neon next to them, and reuse DB connections (psycop
 
 ---
 
+## R16 · 2026-12-17 · Backend speed: pool, caches, region move
+
+- Before (R14, live, signed in): `/api/profile` 3.5–4.4 s, `/api/progress` 5.9–7.0 s, `/api/health` 0.3 s; call offer
+  → connected ~9 s (13:56 call). Causes: Railway `ams`, Neon Singapore, Vercel functions `iad1`; a new TLS connection
+  for every query (sign-in check + 1–3 per request); call start ran purge, profile, history, create_call in a row.
+- Changes: psycopg pool (1–10, health-checked, prepared statements off for PgBouncer); sign-in lookups cached 60 s
+  (never past `expiresAt`); in-process read caches (profile 10 min, progress/history 60 s, finished reports) dropped
+  by every write; /api/progress on one connection; call start loads profile + history in parallel, purge after the
+  call; browser stale-while-revalidate cache (hub/progress/report); per-request timing logs.
+- First local check (this Mac → Neon Singapore): new connection + query 4.5 s, the next pooled query 0.7 s.
+- Region move to Singapore (Railway `southeast-asia`, Vercel `sin1`) and the after-numbers: pending the deploy.
+
+---
+
 ## Open questions to settle with data
 
 - End-of-turn: real-voice tests at `TURN_STOP_SECS` 3.0 vs 2.0 vs 1.5 → median wait and cut-off count.
