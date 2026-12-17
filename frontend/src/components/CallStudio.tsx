@@ -11,7 +11,7 @@ import { CallDock } from "@/components/CallDock";
 import { LiveCaptions } from "@/components/LiveCaptions";
 import { StuckHint } from "@/components/StuckHint";
 import { TutorAvatar } from "@/components/TutorAvatar";
-import { useStoredString } from "@/hooks/useBrowserState";
+import { useMediaQuery, useStoredString } from "@/hooks/useBrowserState";
 import { useCallSession, type CallSession } from "@/hooks/useCallSession";
 import { getProfile } from "@/lib/api";
 import { LEVELS, MISSIONS, MODE_LABEL } from "@/lib/practice";
@@ -21,6 +21,7 @@ import type { CallMode, CallOptions, Level } from "@/types/bolenglish";
 const SPRINT_SECS = 60;
 const MODES: CallMode[] = ["free", "sprint", "mission"];
 const ORB = 300;
+const ORB_PHONE = 216;
 
 function statusText(call: CallSession, name: string): string {
   const suffix = call.muted ? " · muted" : "";
@@ -117,12 +118,14 @@ function TutorPicker({ value, onChange }: { value: string; onChange: (id: string
   return (
     <div className="w-full max-w-2xl">
       <p className="mb-3 text-center font-mono text-[11px] uppercase tracking-[0.14em] text-faint">Choose your tutor</p>
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(10.5rem,1fr))] gap-2" role="radiogroup" aria-label="Tutor">
+      {/* Phones: one swipeable row; wider screens: a grid that wraps to the space beside the menu. */}
+      <div className="-mx-5 flex snap-x gap-2 overflow-x-auto px-5 pb-1 sm:mx-0 sm:grid sm:grid-cols-[repeat(auto-fit,minmax(10.5rem,1fr))] sm:overflow-visible sm:px-0"
+           role="radiogroup" aria-label="Tutor">
         {TUTORS.map((t) => {
           const on = t.id === value;
           return (
             <button key={t.id} type="button" role="radio" aria-checked={on} onClick={() => onChange(t.id)}
-                    className={`flex items-center gap-3 rounded-xl border p-2.5 text-left transition-colors ${
+                    className={`flex min-w-[9.5rem] shrink-0 snap-start items-center gap-3 rounded-xl border p-2.5 text-left transition-colors sm:min-w-0 ${
                       on ? "border-accent bg-accent-soft" : "border-hairline bg-surface hover:border-hairline-strong"
                     }`}>
               <TutorAvatar tutor={t} size={40} className="shrink-0 rounded-full" />
@@ -147,6 +150,7 @@ export function CallStudio() {
   const call = useCallSession();
   const opts = useCallParams();
   const [tutorId, setTutorId] = useStoredString(TUTOR_KEY, DEFAULT_TUTOR);
+  const orb = useMediaQuery("(max-width: 639px)") ? ORB_PHONE : ORB;
   // Topic and level start from the link (hub) and can be changed in the bar before the call.
   const [topic, setTopic] = useState(opts.topic ?? ANYTHING);
   const [level, setLevel] = useState<Level | null>(opts.level ?? null);
@@ -203,13 +207,13 @@ export function CallStudio() {
           </div>
         )}
 
-        <div className="flex w-full flex-1 flex-col items-center justify-center pb-40 pt-4">
+        <div className="flex w-full flex-1 flex-col items-center justify-center pb-6 pt-4">
           {/* The tutor's portrait inside the voice ring; the ring and the mouth follow the real audio. */}
-          <div className="relative" style={{ width: ORB, height: ORB }}>
+          <div className="relative" style={{ width: orb, height: orb }}>
             <AcousticOrb state={call.state} getLevels={call.getLevels} learnerSpeaking={call.learnerSpeaking}
-                         learnerPaused={call.learnerPaused} muted={call.muted} size={ORB} />
+                         learnerPaused={call.learnerPaused} muted={call.muted} size={orb} />
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-              <TutorAvatar tutor={tutor} size={ORB * 0.5}
+              <TutorAvatar tutor={tutor} size={orb * 0.5}
                            className={`rounded-full transition-opacity duration-300 ${call.state === "connecting" ? "opacity-60" : ""}`} />
             </div>
           </div>
@@ -238,7 +242,9 @@ export function CallStudio() {
           </div>
         </div>
 
-        <CallDock state={call.state} muted={call.muted} captionsOn={call.captionsOn}
+        {/* In the page flow and stuck to the bottom: it never covers the tutor cards or captions. */}
+        <CallDock className="sticky bottom-0 w-full shrink-0 bg-canvas pb-4 pt-3"
+                  state={call.state} muted={call.muted} captionsOn={call.captionsOn}
                   onStart={() => call.start({ ...opts, topic: topic || undefined, level: chosenLevel, tutor: tutor.id })}
                   onEnd={call.end}
                   onToggleMute={call.toggleMute} onToggleCaptions={call.toggleCaptions} />

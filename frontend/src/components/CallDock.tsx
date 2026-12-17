@@ -49,12 +49,13 @@ function DockButton({ label, hint, onClick, disabled, active, children }: {
 }
 
 /** Floating control pill, bottom centre of the stage. */
-export function CallDock({ state, muted, captionsOn, onStart, onEnd, onToggleMute, onToggleCaptions }: Props) {
+export function CallDock({ state, muted, captionsOn, onStart, onEnd, onToggleMute, onToggleCaptions,
+                          className = "pointer-events-none absolute inset-x-0 bottom-6" }: Props & { className?: string }) {
   const inCall = state !== "idle";
   const busy = state === "connecting" || state === "ending";
 
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-6 flex flex-col items-center gap-2.5 px-4">
+    <div className={`flex flex-col items-center gap-2.5 px-4 ${className}`}>
       <div className="pointer-events-auto flex items-center gap-1 rounded-full border border-hairline bg-surface p-1.5 shadow-[var(--shadow)]">
         <DockButton label={muted ? "Unmute" : "Mute"} hint="Space" onClick={onToggleMute}
                     disabled={!inCall || busy} active={muted}>
