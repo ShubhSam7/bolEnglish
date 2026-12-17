@@ -68,50 +68,60 @@ function useCallParams(): CallOptions & { mode: CallMode } {
 
 const ANYTHING = "";
 
-/** A compact select inside the session bar: the visible text plus a chevron, the native menu underneath. */
-function BarSelect({ label, value, onChange, options }: {
+/** A pill-shaped dropdown: a faint label, the value and a chevron; the native menu opens underneath. */
+function PillSelect({ label, value, onChange, options }: {
   label: string; value: string; onChange: (v: string) => void; options: { value: string; label: string }[];
 }) {
+  const shown = options.find((o) => o.value === value)?.label ?? "";
   return (
-    <label className="relative flex h-full min-w-0 items-center px-3 text-sm text-ink hover:bg-hover">
-      <span className="sr-only">{label}</span>
-      <select value={value} onChange={(e) => onChange(e.target.value)}
-              className="w-full min-w-0 cursor-pointer appearance-none truncate bg-transparent pr-5 outline-none [&>option]:bg-surface">
+    <label className="relative flex h-10 max-w-full items-center gap-2 rounded-full border border-hairline bg-surface pl-4 pr-9 text-sm shadow-[var(--shadow)] transition-colors focus-within:border-accent hover:border-hairline-strong">
+      <span className="shrink-0 text-faint">{label}</span>
+      <span className="truncate font-medium text-ink">{shown}</span>
+      <ChevronDown size={15} className="pointer-events-none absolute right-3.5 text-faint" />
+      {/* The real control covers the pill, so the whole pill opens the menu. */}
+      <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={label}
+              className="absolute inset-0 cursor-pointer appearance-none opacity-0">
         {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
-      <ChevronDown size={14} className="pointer-events-none absolute right-3 text-faint" />
     </label>
   );
 }
 
 /**
- * The session bar. Before the call: the mode, and Topic and Level as real dropdowns (topic only for free talk;
- * sprints and missions have theirs fixed). During the call: mode, subject, level and the timer, read-only.
+ * Above the stage. Before the call: the mode as a small label and two dropdowns, Topic (free talk only;
+ * sprints and missions show their fixed subject) and Level. During the call: one compact pill, mode + timer.
  */
 function SessionBar({ mode, subject, topic, topics, level, onTopic, onLevel, editable, timer, timerUrgent }: {
   mode: CallMode; subject: string; topic: string; topics: string[]; level: Level; editable: boolean;
   onTopic: (t: string) => void; onLevel: (l: Level) => void; timer: string; timerUrgent: boolean;
 }) {
+  if (!editable) {
+    return (
+      <div className="mt-6 flex h-10 max-w-full items-center gap-3 rounded-full border border-hairline bg-surface pl-4 pr-1.5 text-sm shadow-[var(--shadow)]">
+        <span className="shrink-0 font-mono text-[11px] uppercase tracking-[0.14em] text-accent">{MODE_LABEL[mode]}</span>
+        <span className="hidden min-w-0 truncate text-muted sm:block">{subject}</span>
+        <span className={`shrink-0 rounded-full bg-subtle px-2.5 py-1 font-mono text-xs tabular-nums ${timerUrgent ? "text-correction" : "text-ink"}`}>
+          {timer}
+        </span>
+      </div>
+    );
+  }
   const topicOptions = [{ value: ANYTHING, label: "Any topic" },
     ...[...new Set([...topics, ...(topic ? [topic] : [])])].map((t) => ({ value: t, label: t }))];
   return (
-    <div className="mt-6 flex h-10 max-w-full items-stretch divide-x divide-hairline overflow-hidden rounded-full border border-hairline bg-surface text-sm shadow-[var(--shadow)]">
-      <span className="flex shrink-0 items-center pl-4 pr-3 font-mono text-[11px] uppercase tracking-[0.14em] text-accent">
-        {MODE_LABEL[mode]}
-      </span>
-      {editable && mode === "free"
-        ? <BarSelect label="Topic" value={topic} onChange={onTopic} options={topicOptions} />
-        : <span className="flex min-w-0 items-center px-3"><span className="truncate">{subject}</span></span>}
-      {editable
-        ? <BarSelect label="Level" value={level} onChange={(v) => onLevel(v as Level)}
-                     options={LEVELS.map((l) => ({ value: l.value, label: l.label }))} />
-        : <span className="hidden shrink-0 items-center px-3 text-muted sm:flex">{LEVELS.find((l) => l.value === level)?.label}</span>}
-      {/* The timer only means something once the call is on (a sprint shows its 60 s before too). */}
-      {(!editable || mode === "sprint") && (
-        <span className={`flex shrink-0 items-center pl-3 pr-4 font-mono text-xs tabular-nums ${timerUrgent ? "text-correction" : "text-muted"}`}>
-          {timer}
-        </span>
-      )}
+    <div className="mt-6 flex w-full max-w-md flex-col items-center gap-3">
+      <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-accent">
+        {MODE_LABEL[mode]}{mode === "sprint" ? ` · ${timer}` : ""}
+      </p>
+      <div className="flex w-full flex-wrap justify-center gap-2">
+        {mode === "free"
+          ? <PillSelect label="Topic" value={topic} onChange={onTopic} options={topicOptions} />
+          : <span className="flex h-10 max-w-full items-center rounded-full border border-hairline bg-surface px-4 text-sm shadow-[var(--shadow)]">
+              <span className="truncate font-medium">{subject}</span>
+            </span>}
+        <PillSelect label="Level" value={level} onChange={(v) => onLevel(v as Level)}
+                    options={LEVELS.map((l) => ({ value: l.value, label: l.label }))} />
+      </div>
     </div>
   );
 }
