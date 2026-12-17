@@ -37,7 +37,7 @@ export function LiveCaptions({ lines, visible }: Props) {
               <span className="w-12 shrink-0 pt-0.5 text-right font-mono text-[10px] uppercase tracking-widest text-faint">
                 {l.who === "learner" ? "You" : "Tutor"}
               </span>
-              <span className={`line-clamp-2 ${l.partial ? "text-muted" : l.who === "learner" ? "text-ink" : "text-zinc-300"}`}>
+              <span className={`line-clamp-2 ${l.partial ? "text-muted" : l.who === "learner" ? "text-ink" : "text-muted"}`}>
                 {l.text}
               </span>
             </li>

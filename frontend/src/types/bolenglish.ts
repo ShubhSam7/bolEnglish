@@ -99,7 +99,8 @@ export type CallMode = "free" | "sprint" | "mission";
 /** Sent as `requestData` with the offer; normalised by backend/app/tutor.py:normalize_call_options. */
 export interface CallOptions {
   scenario: string;
-  level: Level;
+  /** Left out: the backend uses the learner's saved level. */
+  level?: Level;
   mode?: CallMode;
   /** Focus topic, e.g. "Cricket" (max 60 characters). */
   topic?: string;

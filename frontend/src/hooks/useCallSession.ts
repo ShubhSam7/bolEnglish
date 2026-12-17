@@ -80,6 +80,8 @@ export function useCallSession() {
   const [feedbackErrors, setFeedbackErrors] = useState(0);
   const [summary, setSummary] = useState<CallSummary | null>(null);
   const [startedAt, setStartedAt] = useState<number | null>(null);
+  /** The saved call row (from call_started), for the scorecard link. */
+  const [callId, setCallId] = useState<string | null>(null);
   const [learnerSpeaking, setLearnerSpeaking] = useState(false);
   const [learnerPaused, setLearnerPaused] = useState(false);
 
@@ -172,6 +174,7 @@ export function useCallSession() {
         if (stateRef.current === "ending") finish();
         break;
       case "call_started":
+        setCallId(msg.call_id ?? null);
         break;
     }
   }, [finish]);
@@ -238,6 +241,7 @@ export function useCallSession() {
     setCards([]);
     setFeedbackErrors(0);
     setSummary(null);
+    setCallId(null);
     partialLine.current = tutorLine.current = null;
     go("connecting");
     try {
@@ -296,7 +300,7 @@ export function useCallSession() {
       });
       const body = await res.json().catch(() => ({}));
       if (res.status === 401) {                       // session expired: sign in again, then come back
-        router.replace("/login?next=/");
+        router.replace(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
         throw new Error("Please sign in to start a call.");
       }
       if (!res.ok) throw new Error(body.detail || `Server error ${res.status}`);
@@ -372,7 +376,7 @@ export function useCallSession() {
   }, [teardown]);
 
   return {
-    state, error, muted, captionsOn, captions, cards, feedbackErrors, summary, startedAt,
+    state, error, muted, captionsOn, captions, cards, feedbackErrors, summary, startedAt, callId,
     learnerSpeaking, learnerPaused, inCall: state !== "idle",
     start, end, toggleMute, toggleCaptions, getLevels,
   };

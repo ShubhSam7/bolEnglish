@@ -1,9 +1,9 @@
 "use client";
 
-import { ArrowLeft, ArrowUp, ChevronDown, Loader2, Mic, Volume2, VolumeX } from "lucide-react";
-import Link from "next/link";
+import { ArrowUp, ChevronDown, Loader2, Mic, Volume2, VolumeX } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { AppShell } from "@/components/AppShell";
 import { MistakeRow } from "@/components/MistakeRow";
 import { getScenarios, scenarioLabel, sendTalk, sendText } from "@/lib/api";
 import type { TurnResponse } from "@/types/bolenglish";
@@ -39,10 +39,10 @@ function TurnView({ t }: { t: Turn }) {
         {fb.mistakes.length > 0 ? (
           <div className="space-y-3">{fb.mistakes.map((m, i) => <MistakeRow key={i} m={m} />)}</div>
         ) : (
-          <p className="text-sm text-emerald-300">No mistakes. Nicely said.</p>
+          <p className="text-sm text-accent">No mistakes. Nicely said.</p>
         )}
         {fb.mistakes.length > 0 && (
-          <p className="border-t border-hairline pt-2.5 text-sm text-zinc-200">
+          <p className="border-t border-hairline pt-2.5 text-sm text-ink">
             <span className="mr-1.5 font-mono text-[10px] uppercase tracking-widest text-faint">Natural</span>
             {fb.natural_version}
           </p>
@@ -133,12 +133,11 @@ export default function TextPage() {
   };
 
   return (
-    <div className="relative flex h-screen flex-col overflow-hidden">
-      <div className="absolute left-5 top-5 z-10 flex items-center gap-2">
-        <Link href="/" className="flex h-9 items-center gap-1.5 rounded-full border border-hairline bg-white/[0.03] px-3.5 text-sm text-muted backdrop-blur-xl transition-colors hover:text-ink">
-          <ArrowLeft size={14} /> Call
-        </Link>
-        <label className="relative flex h-9 items-center rounded-full border border-hairline bg-white/[0.03] pl-3.5 pr-8 text-sm text-muted backdrop-blur-xl hover:text-ink">
+    <AppShell scroll={false}>
+    <div className="relative flex h-full flex-col overflow-hidden">
+      <div className="flex flex-wrap items-center gap-2 px-5 pt-6 sm:px-10">
+        <h1 className="mr-3 font-serif text-3xl">Text mode</h1>
+        <label className="relative flex h-9 items-center rounded-full border border-hairline bg-surface pl-3.5 pr-8 text-sm text-muted hover:text-ink">
           <span className="sr-only">Practice scenario</span>
           <select value={scenario} onChange={(e) => changeScenario(e.target.value)}
                   className="cursor-pointer appearance-none bg-transparent capitalize outline-none [&>option]:bg-surface">
@@ -155,10 +154,10 @@ export default function TextPage() {
       </div>
 
       <div className="scroll-quiet flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-2xl space-y-8 px-5 pb-10 pt-24">
+        <div className="mx-auto max-w-2xl space-y-8 px-5 pb-10 pt-8">
           {turns.length === 0 && !busy && (
-            <div className="pt-[18vh] text-center">
-              <h1 className="text-xl font-medium">Text &amp; hold-to-talk</h1>
+            <div className="pt-[14vh] text-center">
+              <h2 className="font-serif text-3xl">Type it, or hold to talk</h2>
               <p className="mx-auto mt-2 max-w-sm text-sm leading-relaxed text-muted">
                 Type a sentence (Hinglish chalega: “mujhe kal leave chahiye”), or hold the mic and speak.
                 Every mistake comes back with a short Hinglish tip.
@@ -175,8 +174,8 @@ export default function TextPage() {
         </div>
       </div>
 
-      <div className="border-t border-hairline bg-canvas/80 px-5 py-4 backdrop-blur-xl">
-        {error && <p className="mx-auto mb-2 max-w-2xl text-sm text-rose-300/90" role="alert">{error}</p>}
+      <div className="border-t border-hairline bg-canvas px-5 py-4">
+        {error && <p className="mx-auto mb-2 max-w-2xl text-sm text-correction" role="alert">{error}</p>}
         <form className="mx-auto flex max-w-2xl items-center gap-2" onSubmit={(e) => { e.preventDefault(); submit(); }}>
           <button
             type="button"
@@ -186,7 +185,7 @@ export default function TextPage() {
             disabled={busy}
             aria-label="Hold to talk"
             className={`flex h-11 shrink-0 select-none items-center gap-2 rounded-full px-4 text-sm transition-colors disabled:opacity-40 ${
-              recording ? "bg-rose-600 text-white" : "border border-hairline text-muted hover:text-ink"
+              recording ? "bg-correction text-white" : "border border-hairline text-muted hover:text-ink"
             }`}
           >
             <Mic size={16} strokeWidth={1.75} /> {recording ? "Release to send" : "Hold to talk"}
@@ -195,14 +194,15 @@ export default function TextPage() {
             value={text}
             onChange={(e) => setText(e.target.value)}
             placeholder="Type in English or Hinglish…"
-            className="h-11 min-w-0 flex-1 rounded-full border border-hairline bg-surface px-4 text-[15px] outline-none placeholder:text-faint focus:border-hairline-strong"
+            className="h-11 min-w-0 flex-1 rounded-full border border-hairline bg-surface px-4 text-[15px] outline-none placeholder:text-faint focus:border-accent"
           />
           <button type="submit" disabled={busy || !text.trim()} aria-label="Send"
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-ink text-canvas transition-opacity disabled:opacity-25">
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-accent text-on-accent transition-opacity disabled:opacity-25">
             <ArrowUp size={18} />
           </button>
         </form>
       </div>
     </div>
+    </AppShell>
   );
 }

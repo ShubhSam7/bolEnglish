@@ -39,7 +39,7 @@ function DockButton({ label, hint, onClick, disabled, active, children }: {
       disabled={disabled}
       onClick={blurThen(onClick)}
       className={`group flex h-11 items-center gap-2 rounded-full px-3.5 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-35 ${
-        active ? "bg-white/[0.08] text-ink" : "text-muted hover:bg-white/[0.05] hover:text-ink"
+        active ? "bg-press text-ink" : "text-muted hover:bg-hover hover:text-ink"
       }`}
     >
       {children}
@@ -48,14 +48,14 @@ function DockButton({ label, hint, onClick, disabled, active, children }: {
   );
 }
 
-/** Floating glass control pill, bottom centre of the stage. */
+/** Floating control pill, bottom centre of the stage. */
 export function CallDock({ state, muted, captionsOn, onStart, onEnd, onToggleMute, onToggleCaptions }: Props) {
   const inCall = state !== "idle";
   const busy = state === "connecting" || state === "ending";
 
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-6 flex flex-col items-center gap-2.5 px-4">
-      <div className="pointer-events-auto flex items-center gap-1 rounded-full border border-hairline bg-white/[0.03] p-1.5 shadow-[0_8px_30px_rgba(0,0,0,0.35)] backdrop-blur-xl">
+      <div className="pointer-events-auto flex items-center gap-1 rounded-full border border-hairline bg-surface p-1.5 shadow-[var(--shadow)]">
         <DockButton label={muted ? "Unmute" : "Mute"} hint="Space" onClick={onToggleMute}
                     disabled={!inCall || busy} active={muted}>
           {muted ? <MicOff size={18} strokeWidth={1.75} /> : <Mic size={18} strokeWidth={1.75} />}
@@ -66,8 +66,8 @@ export function CallDock({ state, muted, captionsOn, onStart, onEnd, onToggleMut
           onClick={blurThen(inCall ? onEnd : onStart)}
           disabled={state === "ending"}
           aria-label={inCall ? "End call" : "Start call"}
-          className={`mx-1 flex h-12 items-center gap-2 rounded-full px-6 text-sm font-medium text-white transition-colors disabled:opacity-60 ${
-            inCall ? "bg-rose-600 hover:bg-rose-500" : "bg-emerald-600 hover:bg-emerald-500"
+          className={`mx-1 flex h-12 items-center gap-2 rounded-full px-6 text-sm font-medium transition-opacity hover:opacity-90 disabled:opacity-60 ${
+            inCall ? "bg-correction text-white" : "bg-accent text-on-accent"
           }`}
         >
           {busy ? <Loader2 size={18} className="animate-spin" />

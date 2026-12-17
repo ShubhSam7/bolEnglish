@@ -87,7 +87,9 @@ flowchart LR
 | `POST /api/text` | Typed text (or Hinglish, "kaise bolun?") → tutor |
 | `POST/PATCH /api/offer` | WebRTC signalling for the call (see 1b); 401 without a valid session |
 | `GET /api/ice` | STUN/TURN servers for the browser's `RTCPeerConnection`, from env (signed-in users only) |
-| `GET /api/progress` | The signed-in learner's last 30 days: patterns with trends, per-call stats (see 1c) |
+| `GET /api/progress?tz=` | The signed-in learner's last 30 days: patterns with trends, per-call stats, `streak_days`, `today_minutes`, `recent_calls` with scores (see 1c, 1d) |
+| `GET/PUT /api/profile` | Onboarding choices: 3-5 topics, level, daily goal; `onboarded_at` set on the first save |
+| `GET /api/calls/{id}/report` | Post-call scorecard for one of the learner's own calls (404 otherwise) |
 
 Conversations are kept in memory per `session_id` (last 10 turns), so they reset when the server restarts.
 
@@ -175,6 +177,28 @@ word timings for fluency; `asr.transcribe` (Scribe, Whisper as fallback) gives b
   `DATABASE_URL` and `BETTER_AUTH_SECRET` (Next.js loads env files only from `frontend/`).
 - **Dashboard (optional):** `BETTER_AUTH_API_KEY` turns on Better Auth's hosted dashboard. It reaches the app
   only through `ngrok http 3000`, with the tunnel address in `BETTER_AUTH_TRUSTED_ORIGINS`.
+
+## 1d. Practice studio (UI phases 1-4)
+
+- **Design system** (`frontend/src/app/globals.css`, `lib/theme.ts`, `components/ThemeProvider.tsx`): five themes on
+  `<html data-theme>` (Obsidian Titanium default, Midnight Slate, Swiss Cobalt, Matcha & Oat, Warm Paper), saved in
+  `localStorage` and applied by an inline `<head>` script before paint. Fonts: Instrument Serif, Plus Jakarta Sans,
+  JetBrains Mono. `AppShell`: full-height 228 px left rail (no top bar), bottom tabs on phones; locked during a call.
+- **Routes:** `/` is public (landing for visitors; `/onboarding` until the profile is saved; then the Practice Hub),
+  `/onboarding`, `/call?mode=free|sprint|mission&scenario=&level=&topic=&prompt=`, `/report/[callId]`, `/progress`,
+  `/text`, `/login`. `src/proxy.ts` guards every route except `/` and `/login`.
+- **Practice Hub** (`components/PracticeHub.tsx`, content in `lib/practice.ts`): streak + daily goal, Free Talk on the
+  learner's topics, 60-second sprint prompts, three micro-lessons from recurring mistakes (starters for new learners),
+  three roleplay missions (same keys and objectives as `tutor.MISSIONS`), recent calls.
+- **Call options:** `tutor.normalize_call_options` checks the browser's `requestData` (mode, scenario, level, topic,
+  sprint prompt) and adds the saved topics; `tutor.mode_section` adds TOPICS / SPRINT MODE / MISSION to the reply
+  prompt; the greeting depends on the mode. Natural Flow: the tutor only checks a phrase when meaning is unclear and
+  never repeats the learner's whole sentence; everything else is logged silently (the call's "N notes logged" drawer).
+- **Scorecard** (`backend/app/scorecard.py`, `components/ReportView.tsx`): deterministic 0-100 grammar, fluency,
+  clarity, vocabulary and overall from the stored turns and mistakes (formulas in the module docstring); the
+  transcript underlines each logged phrase, and the Hinglish inspector shows what to say instead and why. The call's
+  summary and `call_started` carry `call_id`, so ending a call opens `/report/<id>`. Tutor replies are saved per turn
+  (`turns.tutor_reply`); `user_profiles` holds the onboarding choices and is kept beyond the 30-day window.
 
 ## 2. Learner-English text dataset (`ml/youtube_text/`)
 
