@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, Target } from "lucide-react";
+import { ArrowRight, ChevronDown, Target } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -13,6 +13,7 @@ import { StuckHint } from "@/components/StuckHint";
 import { TutorAvatar } from "@/components/TutorAvatar";
 import { useStoredString } from "@/hooks/useBrowserState";
 import { useCallSession, type CallSession } from "@/hooks/useCallSession";
+import { getProfile } from "@/lib/api";
 import { LEVELS, MISSIONS, MODE_LABEL } from "@/lib/practice";
 import { DEFAULT_TUTOR, TUTOR_KEY, TUTORS, tutorById } from "@/lib/tutors";
 import type { CallMode, CallOptions, Level } from "@/types/bolenglish";
@@ -64,12 +65,59 @@ function useCallParams(): CallOptions & { mode: CallMode } {
   };
 }
 
+const ANYTHING = "";
+
+/** A compact select inside the session bar: the visible text plus a chevron, the native menu underneath. */
+function BarSelect({ label, value, onChange, options }: {
+  label: string; value: string; onChange: (v: string) => void; options: { value: string; label: string }[];
+}) {
+  return (
+    <label className="relative flex h-full items-center px-3 text-sm text-ink hover:bg-hover">
+      <span className="sr-only">{label}</span>
+      <select value={value} onChange={(e) => onChange(e.target.value)}
+              className="cursor-pointer appearance-none bg-transparent pr-5 outline-none [&>option]:bg-surface">
+        {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+      </select>
+      <ChevronDown size={14} className="pointer-events-none absolute right-3 text-faint" />
+    </label>
+  );
+}
+
+/**
+ * The session bar. Before the call: the mode, and Topic and Level as real dropdowns (topic only for free talk;
+ * sprints and missions have theirs fixed). During the call: mode, subject, level and the timer, read-only.
+ */
+function SessionBar({ mode, subject, topic, topics, level, onTopic, onLevel, editable, timer, timerUrgent }: {
+  mode: CallMode; subject: string; topic: string; topics: string[]; level: Level; editable: boolean;
+  onTopic: (t: string) => void; onLevel: (l: Level) => void; timer: string; timerUrgent: boolean;
+}) {
+  const topicOptions = [{ value: ANYTHING, label: "Any topic" },
+    ...[...new Set([...topics, ...(topic ? [topic] : [])])].map((t) => ({ value: t, label: t }))];
+  return (
+    <div className="mt-6 flex h-10 max-w-full items-stretch divide-x divide-hairline overflow-hidden rounded-full border border-hairline bg-surface text-sm shadow-[var(--shadow)]">
+      <span className="flex shrink-0 items-center pl-4 pr-3 font-mono text-[11px] uppercase tracking-[0.14em] text-accent">
+        {MODE_LABEL[mode]}
+      </span>
+      {editable && mode === "free"
+        ? <BarSelect label="Topic" value={topic} onChange={onTopic} options={topicOptions} />
+        : <span className="flex min-w-0 items-center px-3"><span className="truncate">{subject}</span></span>}
+      {editable
+        ? <BarSelect label="Level" value={level} onChange={(v) => onLevel(v as Level)}
+                     options={LEVELS.map((l) => ({ value: l.value, label: l.label }))} />
+        : <span className="hidden shrink-0 items-center px-3 text-muted sm:flex">{LEVELS.find((l) => l.value === level)?.label}</span>}
+      <span className={`flex shrink-0 items-center pl-3 pr-4 font-mono text-xs tabular-nums ${timerUrgent ? "text-correction" : "text-muted"}`}>
+        {timer}
+      </span>
+    </div>
+  );
+}
+
 /** Before the call: choose who to talk to. Saved for next time. */
 function TutorPicker({ value, onChange }: { value: string; onChange: (id: string) => void }) {
   return (
     <div className="w-full max-w-2xl">
       <p className="mb-3 text-center font-mono text-[11px] uppercase tracking-[0.14em] text-faint">Choose your tutor</p>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="radiogroup" aria-label="Tutor">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(10.5rem,1fr))] gap-2" role="radiogroup" aria-label="Tutor">
         {TUTORS.map((t) => {
           const on = t.id === value;
           return (
@@ -99,6 +147,14 @@ export function CallStudio() {
   const call = useCallSession();
   const opts = useCallParams();
   const [tutorId, setTutorId] = useStoredString(TUTOR_KEY, DEFAULT_TUTOR);
+  // Topic and level start from the link (hub) and can be changed in the bar before the call.
+  const [topic, setTopic] = useState(opts.topic ?? ANYTHING);
+  const [level, setLevel] = useState<Level | null>(opts.level ?? null);
+  const [profile, setProfile] = useState<{ topics: string[]; level: Level } | null>(null);
+  useEffect(() => {
+    getProfile().then((p) => setProfile({ topics: p.topics, level: p.level })).catch(() => {});
+  }, []);
+  const chosenLevel: Level = level ?? profile?.level ?? "intermediate";
   const tutor = tutorById(tutorId);
   const elapsed = useElapsed(call.startedAt);
   const sprint = opts.mode === "sprint";
@@ -121,25 +177,17 @@ export function CallStudio() {
     if (summaryCallId) router.push(`/report/${summaryCallId}`);
   }, [summaryCallId, router]);
 
-  const subject = mission?.title ?? opts.topic ?? (opts.mode === "free" ? "Anything you like" : "Your day");
-  const levelLabel = LEVELS.find((l) => l.value === opts.level)?.label;
+  const subject = mission?.title ?? (topic || (opts.mode === "free" ? "Any topic" : "Your day"));
   const scorecardId = !call.inCall && !summaryCallId && call.callId && call.cards.length > 0 ? call.callId : null;
   const unsaved = call.summary && !call.summary.call_id;
 
   return (
     <AppShell locked={call.inCall} scroll={false}>
       <div className="relative flex h-full flex-col items-center overflow-y-auto px-5">
-        {/* Session pill */}
-        <div className="mt-6 flex max-w-full items-center gap-3 rounded-full border border-hairline bg-surface py-1.5 pl-4 pr-1.5 text-sm shadow-[var(--shadow)]">
-          <span className="shrink-0 font-mono text-[11px] uppercase tracking-[0.14em] text-accent">{MODE_LABEL[opts.mode]}</span>
-          <span className="truncate text-ink">{subject}</span>
-          {levelLabel && <span className="hidden shrink-0 text-faint sm:inline">· {levelLabel}</span>}
-          <span className={`shrink-0 rounded-full bg-subtle px-2.5 py-1 font-mono text-xs tabular-nums ${
-            sprint && live && remaining <= 10 ? "text-correction" : "text-muted"
-          }`}>
-            {sprint ? clock(live ? remaining : SPRINT_SECS) : clock(elapsed)}
-          </span>
-        </div>
+        <SessionBar mode={opts.mode} subject={subject} topic={topic} topics={profile?.topics ?? []}
+                    level={chosenLevel} onTopic={setTopic} onLevel={setLevel} editable={idle}
+                    timer={sprint ? clock(live ? remaining : SPRINT_SECS) : clock(elapsed)}
+                    timerUrgent={sprint && live && remaining <= 10} />
 
         {/* What this session asks of you, until the conversation is flowing */}
         {!live && ((sprint && opts.prompt) || mission) && (
@@ -191,7 +239,8 @@ export function CallStudio() {
         </div>
 
         <CallDock state={call.state} muted={call.muted} captionsOn={call.captionsOn}
-                  onStart={() => call.start({ ...opts, tutor: tutor.id })} onEnd={call.end}
+                  onStart={() => call.start({ ...opts, topic: topic || undefined, level: chosenLevel, tutor: tutor.id })}
+                  onEnd={call.end}
                   onToggleMute={call.toggleMute} onToggleCaptions={call.toggleCaptions} />
       </div>
     </AppShell>
