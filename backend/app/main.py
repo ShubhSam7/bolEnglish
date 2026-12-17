@@ -60,11 +60,40 @@ def scenarios():
 
 
 @app.get("/api/progress")
-async def progress(request: Request):
-    """The signed-in learner's last 30 days: recurring mistakes with trends, per-call numbers."""
+async def progress(request: Request, tz: str | None = None):
+    """The signed-in learner's last 30 days: recurring mistakes with trends, per-call numbers, streak and
+    today's minutes (days counted in `tz`, the browser's IANA time zone), recent calls with scores."""
     user = await call_server.signed_in_user(request)
     return {"user": {"name": user["name"], "email": user["email"]},
-            **await asyncio.to_thread(store.progress, user["id"])}
+            **await asyncio.to_thread(store.progress, user["id"], tz=tz)}
+
+
+@app.get("/api/profile")
+async def get_profile(request: Request):
+    """Onboarding choices: topics, level, daily goal; onboarded_at is null until the first save."""
+    user = await call_server.signed_in_user(request)
+    return await asyncio.to_thread(store.get_profile, user["id"])
+
+
+@app.put("/api/profile")
+async def put_profile(request: Request):
+    user = await call_server.signed_in_user(request)
+    body = await request.json()
+    try:
+        profile = store.clean_profile(body if isinstance(body, dict) else {})
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+    return await asyncio.to_thread(store.save_profile, user["id"], profile)
+
+
+@app.get("/api/calls/{call_id}/report")
+async def call_report(call_id: str, request: Request):
+    """Post-call scorecard for one of the learner's own calls (404 for anyone else's)."""
+    user = await call_server.signed_in_user(request)
+    report = await asyncio.to_thread(store.call_report, user["id"], call_id)
+    if report is None:
+        raise HTTPException(404, "That call isn't in your last 30 days.")
+    return report
 
 
 @app.post("/api/talk")

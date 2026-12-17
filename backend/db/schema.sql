@@ -47,3 +47,19 @@ create table if not exists mistakes (
   created_at   timestamptz not null default now()
 );
 create index if not exists mistakes_user_created on mistakes (user_id, created_at desc);
+
+-- What kind of call it was: free talk, a 60-second sprint or a roleplay mission, and its focus topic.
+alter table calls add column if not exists mode text not null default 'free';
+alter table calls add column if not exists topic text;
+-- The tutor's spoken reply to this turn (for the post-call transcript).
+alter table turns add column if not exists tutor_reply text;
+
+-- Onboarding choices. Kept beyond the 30-day window (it is a setting, not history).
+create table if not exists user_profiles (
+  user_id          text primary key references "user"(id) on delete cascade,
+  topics           jsonb not null default '[]'::jsonb,
+  level            text not null default 'intermediate',
+  daily_goal_mins  integer not null default 10,
+  onboarded_at     timestamptz,
+  updated_at       timestamptz not null default now()
+);

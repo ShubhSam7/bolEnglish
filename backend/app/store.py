@@ -10,13 +10,20 @@ without a database.
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime, timedelta
+import uuid
+from datetime import UTC, date, datetime, timedelta
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import db
 from .patterns import IMPACT_ORDER, group_patterns
+from .scorecard import score_call
 
 RETENTION_DAYS = 30
 RECENT_DAYS = 7          # "this week" vs the rest of the 30 days, for improving / not improving
+RECENT_CALLS = 10        # calls listed (with scores) on the hub and /progress
+MAX_CALL_SECS = 2 * 3600  # a call row without an end time never counts as longer than this
+LEVELS = ("beginner", "intermediate", "advanced")
+DEFAULT_PROFILE = {"topics": [], "level": "intermediate", "daily_goal_mins": 10, "onboarded_at": None}
 
 
 # ---------------------------------------------------------------- writes
@@ -27,22 +34,82 @@ def purge_old(user_id: str) -> None:
                      (user_id, RETENTION_DAYS))
 
 
-def create_call(user_id: str, scenario: str, level: str) -> str:
+def create_call(user_id: str, scenario: str, level: str, mode: str = "free", topic: str | None = None) -> str:
     with db.connect() as conn:
-        row = conn.execute("insert into calls (user_id, scenario, level) values (%s, %s, %s) returning id",
-                           (user_id, scenario, level)).fetchone()
+        row = conn.execute("insert into calls (user_id, scenario, level, mode, topic) values (%s, %s, %s, %s, %s) "
+                           "returning id", (user_id, scenario, level, mode, topic)).fetchone()
     return str(row["id"])
+
+
+def save_replies(call_id: str, replies: dict[int, str]) -> None:
+    """The tutor's reply per learner turn, for turns saved before their reply was known."""
+    with db.connect() as conn:
+        for turn_no, text in replies.items():
+            conn.execute("update turns set tutor_reply = %s where call_id = %s and turn_no = %s "
+                         "and tutor_reply is null", (text, call_id, turn_no))
+
+
+# ---------------------------------------------------------------- profile (onboarding)
+def clean_profile(body: dict) -> dict:
+    """Validate onboarding input: 3-5 distinct topics (1-40 characters each), a known level, a goal of
+    5-60 minutes. Raises ValueError with a message fit for the learner."""
+    raw = body.get("topics")
+    if not isinstance(raw, list):
+        raise ValueError("Pick 3 to 5 topics.")
+    topics: list[str] = []
+    for t in raw:
+        if not isinstance(t, str):
+            continue
+        t = " ".join(t.split())[:40].strip()
+        if t and t.lower() not in {x.lower() for x in topics}:
+            topics.append(t)
+    if not 3 <= len(topics) <= 5:
+        raise ValueError("Pick 3 to 5 topics.")
+    level = body.get("level", "intermediate")
+    if level not in LEVELS:
+        raise ValueError("Level must be beginner, intermediate or advanced.")
+    goal = body.get("daily_goal_mins", 10)
+    if isinstance(goal, bool) or not isinstance(goal, int) or not 5 <= goal <= 60:
+        raise ValueError("Daily goal must be 5 to 60 minutes.")
+    return {"topics": topics, "level": level, "daily_goal_mins": goal}
+
+
+def _profile_out(row: dict | None) -> dict:
+    if not row:
+        return dict(DEFAULT_PROFILE)
+    return {"topics": row["topics"] or [], "level": row["level"], "daily_goal_mins": row["daily_goal_mins"],
+            "onboarded_at": row["onboarded_at"].isoformat() if row["onboarded_at"] else None}
+
+
+def get_profile(user_id: str) -> dict:
+    with db.connect() as conn:
+        row = conn.execute("select topics, level, daily_goal_mins, onboarded_at from user_profiles "
+                           "where user_id = %s", (user_id,)).fetchone()
+    return _profile_out(row)
+
+
+def save_profile(user_id: str, profile: dict) -> dict:
+    """Upsert the onboarding choices; the first save marks the learner as onboarded."""
+    with db.connect() as conn:
+        row = conn.execute(
+            "insert into user_profiles (user_id, topics, level, daily_goal_mins, onboarded_at) "
+            "values (%s, %s, %s, %s, now()) on conflict (user_id) do update set topics = excluded.topics, "
+            "level = excluded.level, daily_goal_mins = excluded.daily_goal_mins, "
+            "onboarded_at = coalesce(user_profiles.onboarded_at, excluded.onboarded_at), updated_at = now() "
+            "returning topics, level, daily_goal_mins, onboarded_at",
+            (user_id, json.dumps(profile["topics"]), profile["level"], profile["daily_goal_mins"])).fetchone()
+    return _profile_out(row)
 
 
 def save_card(call_id: str, user_id: str, card: dict) -> None:
     """Store one feedback card: the turn and each of its mistakes."""
     with db.connect() as conn:
         conn.execute(
-            "insert into turns (call_id, user_id, turn_no, transcript, verbatim, corrected, natural_version, fluency) "
-            "values (%s, %s, %s, %s, %s, %s, %s, %s) on conflict (call_id, turn_no) do nothing",
+            "insert into turns (call_id, user_id, turn_no, transcript, verbatim, corrected, natural_version, fluency, "
+            "tutor_reply) values (%s, %s, %s, %s, %s, %s, %s, %s, %s) on conflict (call_id, turn_no) do nothing",
             (call_id, user_id, card["turn"], card.get("transcript", ""), card.get("verbatim") or None,
              card.get("corrected_sentence"), card.get("natural_version"),
-             json.dumps(card["fluency"]) if card.get("fluency") else None))
+             json.dumps(card["fluency"]) if card.get("fluency") else None, card.get("tutor_reply") or None))
         for m in card.get("mistakes", []):
             conn.execute(
                 "insert into mistakes (call_id, user_id, turn_no, original, corrected, type, rule, impact, "
@@ -111,12 +178,64 @@ def call_trends(calls: list[dict], turns: list[dict]) -> list[dict]:
     return out
 
 
+def zone(tz: str | None) -> ZoneInfo:
+    """The learner's time zone (IANA name from the browser); UTC when missing or unknown."""
+    try:
+        return ZoneInfo(tz) if tz else ZoneInfo("UTC")
+    except (ZoneInfoNotFoundError, ValueError):
+        return ZoneInfo("UTC")
+
+
+def call_seconds(call: dict) -> int:
+    """How long a call lasted: until it ended, else until its last analysed turn; capped at 2 hours."""
+    end = call.get("ended_at") or call.get("last_turn_at") or call["started_at"]
+    return int(max(0.0, min(MAX_CALL_SECS, (end - call["started_at"]).total_seconds())))
+
+
+def streak_days(practice_days: set[date], today: date) -> int:
+    """Consecutive days with practice, ending today, or yesterday if today has none yet (the streak is
+    still alive until the day is over)."""
+    day = today if today in practice_days else today - timedelta(days=1)
+    n = 0
+    while day in practice_days:
+        n += 1
+        day -= timedelta(days=1)
+    return n
+
+
+def day_stats(calls: list[dict], tz: ZoneInfo, now: datetime) -> dict:
+    """streak_days and today_minutes. A practice day = a call with at least one analysed sentence."""
+    today = now.astimezone(tz).date()
+    practice_days = {c["started_at"].astimezone(tz).date() for c in calls if (c.get("turns") or 0) > 0}
+    today_secs = sum(call_seconds(c) for c in calls if c["started_at"].astimezone(tz).date() == today)
+    return {"streak_days": streak_days(practice_days, today), "today_minutes": round(today_secs / 60, 1)}
+
+
+def recent_calls(calls: list[dict], turns: list[dict], mistakes: list[dict], limit: int = RECENT_CALLS) -> list[dict]:
+    """Newest first: id, time, duration, scenario, mode, topic, level and the scorecard's overall score."""
+    by_call_turns: dict[str, list[dict]] = {}
+    by_call_mistakes: dict[str, list[dict]] = {}
+    for t in turns:
+        by_call_turns.setdefault(str(t["call_id"]), []).append(t)
+    for m in mistakes:
+        by_call_mistakes.setdefault(str(m["call_id"]), []).append(m)
+    out = []
+    for c in sorted(calls, key=lambda c: c["started_at"], reverse=True)[:limit]:
+        cid = str(c["id"])
+        score = score_call(by_call_turns.get(cid, []), by_call_mistakes.get(cid, []))
+        out.append({"id": cid, "started_at": c["started_at"].isoformat(), "duration_s": call_seconds(c),
+                    "scenario": c["scenario"], "mode": c.get("mode") or "free", "topic": c.get("topic"),
+                    "level": c["level"], "sentences": score["sentences"], "overall_score": score["overall"]})
+    return out
+
+
 # ---------------------------------------------------------------- reads
 def _load(user_id: str, days: int) -> tuple[list[dict], list[dict], list[dict]]:
     with db.connect() as conn:
         calls = conn.execute(
-            "select c.id, c.scenario, c.level, c.started_at, c.turns, "
-            "(select count(*) from mistakes m where m.call_id = c.id) as mistakes "
+            "select c.id, c.scenario, c.level, c.mode, c.topic, c.started_at, c.ended_at, c.turns, "
+            "(select count(*) from mistakes m where m.call_id = c.id) as mistakes, "
+            "(select max(t.created_at) from turns t where t.call_id = c.id) as last_turn_at "
             "from calls c where c.user_id = %s and c.started_at >= now() - %s * interval '1 day' "
             "order by c.started_at desc", (user_id, days)).fetchall()
         turns = conn.execute(
@@ -147,10 +266,20 @@ def learner_history(user_id: str, days: int = RETENTION_DAYS, now: datetime | No
     }
 
 
-def progress(user_id: str, days: int = RETENTION_DAYS) -> dict:
-    """Everything the /progress page shows."""
+def _load_scoring(call_ids: list[str]) -> list[dict]:
+    """Every mistake of these calls, Hindi words included (they count towards vocabulary)."""
+    if not call_ids:
+        return []
+    with db.connect() as conn:
+        return conn.execute("select call_id, type, impact from mistakes where call_id = any(%s::uuid[])",
+                            (call_ids,)).fetchall()
+
+
+def progress(user_id: str, days: int = RETENTION_DAYS, tz: str | None = None) -> dict:
+    """Everything the hub and the /progress page show."""
     now = datetime.now(UTC)
     calls, turns, mistakes = _load(user_id, days)
+    recent_ids = [str(c["id"]) for c in sorted(calls, key=lambda c: c["started_at"], reverse=True)[:RECENT_CALLS]]
     return {
         "days": days,
         "calls": len(calls),
@@ -158,4 +287,59 @@ def progress(user_id: str, days: int = RETENTION_DAYS) -> dict:
         "mistakes_total": len(mistakes),
         "patterns": summarise_mistakes(mistakes, now),
         "per_call": call_trends(calls, turns),
+        **day_stats(calls, zone(tz), now),
+        "recent_calls": recent_calls(calls, turns, _load_scoring(recent_ids)),
     }
+
+
+def build_report(call: dict, turns: list[dict], mistakes: list[dict]) -> dict:
+    """The post-call scorecard: call facts, ordered turns with their mistakes, pillar scores and totals."""
+    by_turn: dict[int, list[dict]] = {}
+    for m in mistakes:
+        by_turn.setdefault(m["turn_no"], []).append({
+            "original": m["original"], "corrected": m["corrected"], "type": m["type"], "rule": m.get("rule", ""),
+            "impact": m.get("impact", "medium"), "explanation_hinglish": m.get("explanation", "")})
+    out_turns = []
+    for t in sorted(turns, key=lambda t: t["turn_no"]):
+        out_turns.append({
+            "turn_no": t["turn_no"], "said": t.get("verbatim") or t["transcript"], "transcript": t["transcript"],
+            "corrected": t.get("corrected") or "", "natural_version": t.get("natural_version") or "",
+            "tutor_reply": t.get("tutor_reply") or "", "fluency": t.get("fluency"),
+            "mistakes": sorted(by_turn.get(t["turn_no"], []), key=lambda m: IMPACT_ORDER.get(m["impact"], 1)),
+        })
+    fl = [t["fluency"] for t in turns if t.get("fluency")]
+    wpm = [f.get("words_per_minute", 0) for f in fl if f.get("words_per_minute")]
+    return {
+        "call": {"id": str(call["id"]), "started_at": call["started_at"].isoformat(),
+                 "ended_at": call["ended_at"].isoformat() if call.get("ended_at") else None,
+                 "duration_s": call_seconds(call), "scenario": call["scenario"], "level": call["level"],
+                 "mode": call.get("mode") or "free", "topic": call.get("topic")},
+        "turns": out_turns,
+        "scores": score_call(turns, mistakes),
+        "stats": {"avg_wpm": round(sum(wpm) / len(wpm)) if wpm else None,
+                  "fillers": sum(f.get("fillers", 0) for f in fl), "words": sum(f.get("words", 0) for f in fl),
+                  "mistakes": len(mistakes)},
+        "repeated": ((call.get("summary") or {}).get("repeated")) or [],
+    }
+
+
+def call_report(user_id: str, call_id: str) -> dict | None:
+    """The scorecard for one of this learner's calls, or None (unknown id, or someone else's call)."""
+    try:
+        uuid.UUID(call_id)
+    except ValueError:
+        return None
+    with db.connect() as conn:
+        call = conn.execute(
+            "select c.id, c.scenario, c.level, c.mode, c.topic, c.started_at, c.ended_at, c.summary, "
+            "(select max(t.created_at) from turns t where t.call_id = c.id) as last_turn_at "
+            "from calls c where c.id = %s and c.user_id = %s", (call_id, user_id)).fetchone()
+        if not call:
+            return None
+        turns = conn.execute(
+            "select turn_no, transcript, verbatim, corrected, natural_version, fluency, tutor_reply from turns "
+            "where call_id = %s order by turn_no", (call_id,)).fetchall()
+        mistakes = conn.execute(
+            "select turn_no, original, corrected, type, rule, impact, explanation from mistakes "
+            "where call_id = %s order by turn_no, id", (call_id,)).fetchall()
+    return build_report(call, turns, mistakes)

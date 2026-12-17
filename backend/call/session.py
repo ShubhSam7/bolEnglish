@@ -99,6 +99,7 @@ class CallSession:
     nudged: list[dict] = field(default_factory=list)
     latencies: list[dict] = field(default_factory=list)   # per learner turn, see latency.py
     _patterns: list[tuple[str, dict]] = field(default_factory=list)   # (key, first mistake seen)
+    replies: dict[int, str] = field(default_factory=dict)   # learner turn number -> the tutor's reply to it
 
     def pattern_key(self, m: dict) -> str:
         """Stable key for a mistake pattern within this call (fuzzy-matched, see same_pattern)."""
@@ -115,6 +116,9 @@ class CallSession:
         if text.strip():
             self.history.append({"role": "assistant", "content": text.strip()})
             del self.history[:-2 * MAX_HISTORY_TURNS]
+            if self._turn_no:           # not the greeting: the reply to the latest learner turn
+                prev = self.replies.get(self._turn_no)
+                self.replies[self._turn_no] = f"{prev} {text.strip()}" if prev else text.strip()
 
     # ---- slow loop ----
     def on_user_turn(self, text: str, pcm: bytes, sample_rate: int) -> asyncio.Task | None:

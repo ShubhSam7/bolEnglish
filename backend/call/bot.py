@@ -53,6 +53,16 @@ from .session import AudioRing, CallSession, trim_messages
 PRE_ROLL_SECS = 0.6     # turn-start fires a little after speech starts; keep the first word
 GREETING = ("[The call has just connected. Greet the learner warmly in one short sentence and "
             "ask one easy opening question that fits the scenario.]")
+GREETINGS = {
+    "sprint": "[The call has just connected. Greet the learner in a few words, then give the sprint prompt "
+              "and tell them to start speaking.]",
+    "mission": "[The call has just connected. Greet the learner in your role in one short sentence and "
+               "open the mission with one easy question towards its first objective.]",
+}
+
+
+def greeting(mode: str) -> str:
+    return GREETINGS.get(mode, GREETING)
 
 
 @dataclass
@@ -61,6 +71,7 @@ class CallMemory:
     user: dict                 # {"id", "name", "email"} from backend.app.auth
     call_id: str               # row in the calls table
     history: dict              # store.learner_history(): last 30 days, before this call
+    profile: dict | None = None   # store.get_profile(): onboarding topics, level, daily goal
 
 
 class AudioTap(FrameProcessor):
@@ -135,10 +146,9 @@ class FailoverOn429(ServiceSwitcherStrategyFailover):
 def build_call(webrtc_connection, request_data: dict | None = None,
                memory: CallMemory | None = None) -> tuple[PipelineWorker, CallSession]:
     """Wire up the pipeline and its event handlers; nothing connects until the worker runs."""
-    opts = request_data or {}
-    scenario = opts.get("scenario", "free_talk")
-    level = opts.get("level", "intermediate")
-    practice = [p for p in opts.get("practice", []) if isinstance(p, str)][:3]
+    opts = tutor.normalize_call_options(request_data, memory.profile if memory else None)
+    scenario, level, mode = opts["scenario"], opts["level"], opts["mode"]
+    practice = opts["practice"]
     if not practice and memory:
         practice = tutor.practice_from_history(memory.history)   # recurring, not yet improving
 
@@ -151,7 +161,8 @@ def build_call(webrtc_connection, request_data: dict | None = None,
         endpointing="manual",   # our VAD + smart-turn decide when the learner is done
         settings=SarvamRealtimeSTTService.Settings(language=Language.EN_IN, mode=config.SARVAM_STT_MODE),
     )
-    base_prompt = tutor.reply_prompt(scenario, level, practice)
+    base_prompt = tutor.reply_prompt(scenario, level, practice, mode=mode, topic=opts["topic"],
+                                     prompt=opts["prompt"], interests=opts["interests"])
     if memory:
         first_name = (memory.user.get("name") or "").split(" ")[0]
         if first_name:
@@ -228,7 +239,8 @@ def build_call(webrtc_connection, request_data: dict | None = None,
         if msg.get("type") == "feedback_card":
             await refresh_system()
             if memory:
-                background(asyncio.to_thread(store.save_card, memory.call_id, memory.user["id"], msg), "save card")
+                row = {**msg, "tutor_reply": session.replies.get(msg["turn"])}
+                background(asyncio.to_thread(store.save_card, memory.call_id, memory.user["id"], row), "save card")
 
     saved = {"done": False}
 
@@ -240,6 +252,8 @@ def build_call(webrtc_connection, request_data: dict | None = None,
         await session.drain(timeout=15)
         await asyncio.to_thread(store.finish_call, memory.call_id, session.summary(),
                                 latency_summary(session.latencies))
+        if session.replies:   # replies that arrived after their feedback card was saved
+            await asyncio.to_thread(store.save_replies, memory.call_id, dict(session.replies))
 
     async def on_repeat(m: dict) -> None:
         """The learner made this mistake again: the tutor says the right form once, before its next reply."""
@@ -287,18 +301,20 @@ def build_call(webrtc_connection, request_data: dict | None = None,
         if message.type == "end_call":
             # Let feedback for the last turns finish, then send the after-call summary.
             await session.drain(timeout=15)
-            await send(session.summary())
+            # call_id lets the browser open the saved scorecard (/report/<id>); None without an account.
+            await send({**session.summary(), "call_id": memory.call_id if memory else None})
             background(save_summary(), "save summary")
 
     @transport.event_handler("on_client_connected")
     async def _connected(transport, client):
         logger.info(f"call {session.session_id} connected ({scenario}, {level})")
         logger.info(f"services: {services.describe()}")
-        await send({"type": "call_started", "session_id": session.session_id})
+        await send({"type": "call_started", "session_id": session.session_id,
+                    "call_id": memory.call_id if memory else None})
         warm = asyncio.create_task(session.warm_up())       # first feedback card ~5 s faster
         session._tasks.add(warm)
         warm.add_done_callback(session._tasks.discard)
-        context.add_message({"role": "user", "content": GREETING})
+        context.add_message({"role": "user", "content": greeting(mode)})
         await worker.queue_frames([LLMRunFrame()])
 
     @transport.event_handler("on_client_disconnected")
@@ -310,24 +326,25 @@ def build_call(webrtc_connection, request_data: dict | None = None,
     return worker, session
 
 
-async def load_memory(user: dict, scenario: str, level: str) -> CallMemory | None:
-    """Last 30 days for this learner + a new call row. A database problem means a call without memory,
-    not a failed call."""
+async def load_memory(user: dict, request_data: dict | None) -> CallMemory | None:
+    """Last 30 days for this learner, their onboarding profile, and a new call row. A database problem
+    means a call without memory, not a failed call."""
     try:
         await asyncio.to_thread(store.purge_old, user["id"])
+        profile = await asyncio.to_thread(store.get_profile, user["id"])
+        opts = tutor.normalize_call_options(request_data, profile)
         history = await asyncio.to_thread(store.learner_history, user["id"])
-        call_id = await asyncio.to_thread(store.create_call, user["id"], scenario, level)
+        call_id = await asyncio.to_thread(store.create_call, user["id"], opts["scenario"], opts["level"],
+                                          opts["mode"], opts["topic"])
         logger.info(f"memory for {user['id']}: {history['calls']} calls, {len(history['patterns'])} patterns")
-        return CallMemory(user=user, call_id=call_id, history=history)
+        return CallMemory(user=user, call_id=call_id, history=history, profile=profile)
     except Exception:  # noqa: BLE001
         logger.exception("could not load learner memory; continuing without it")
         return None
 
 
 async def run_bot(webrtc_connection, request_data: dict | None = None, user: dict | None = None) -> None:
-    opts = request_data or {}
-    memory = await load_memory(user, opts.get("scenario", "free_talk"), opts.get("level", "intermediate")) \
-        if user else None
+    memory = await load_memory(user, request_data) if user else None
     worker, _ = build_call(webrtc_connection, request_data, memory)
     runner = WorkerRunner(handle_sigint=False)
     await runner.add_workers(worker)

@@ -32,9 +32,10 @@ def test_analyze_turn_uses_feedback_schema_and_ranks(monkeypatch):
     assert [x.original for x in fb.mistakes] == ["high one", "low one"]
 
 
-def test_reply_prompt_has_recast_rule_level_and_practice():
+def test_reply_prompt_has_natural_flow_rule_level_and_practice():
     p = tutor.reply_prompt("restaurant", "beginner", ["since 2 years -> for 2 years"])
-    assert "recast the most important one" in p and "never more than one" in p
+    assert "Natural Flow" in p and "never repeat the learner's whole sentence" in p
+    assert "makes their meaning unclear" in p and "never" in p and "more than one per reply" in p
     assert "By the way, we say" in p and "A1-A2" in p and "for 2 years" in p
     assert tutor.SCENARIOS["restaurant"] in p
     assert "often makes" not in tutor.reply_prompt()

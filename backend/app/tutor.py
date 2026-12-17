@@ -39,7 +39,34 @@ SCENARIOS = {
     "job_interview": "You are an HR interviewer at an IT company in Bengaluru.",
     "office": "You are a colleague; discuss a project deadline and a leave request.",
     "restaurant": "You are a waiter at a cafe; take the learner's order.",
+    "tech_standup": "You are the team lead running a short daily stand-up at a software company.",
+    "salary_negotiation": "You are an HR manager discussing the role and salary offer with a candidate.",
+    "cafe_order": "You are a friendly barista at a busy cafe in Mumbai.",
 }
+
+# Roleplay missions: a scenario plus concrete objectives the tutor steers the call through.
+# The frontend shows the same objectives (frontend/src/lib/practice.ts MISSIONS); keep the keys in sync.
+MISSIONS = {
+    "tech_standup": {
+        "title": "Tech stand-up update",
+        "objectives": ["say what you finished yesterday", "say what you will work on today",
+                       "mention one blocker and ask for help"],
+    },
+    "salary_negotiation": {
+        "title": "Salary and role negotiation",
+        "objectives": ["ask about the role's responsibilities", "state your expected salary with one reason",
+                       "politely ask for a better offer or a joining bonus"],
+    },
+    "cafe_order": {
+        "title": "Ordering at a cafe",
+        "objectives": ["order a drink and a snack", "ask for one change (less sugar, no ice...)",
+                       "ask for the bill and pay"],
+    },
+}
+
+CALL_MODES = ("free", "sprint", "mission")
+TOPIC_MAX = 60
+SPRINT_PROMPT_MAX = 200
 
 
 Impact = Literal["high", "medium", "low"]
@@ -103,11 +130,12 @@ spoken English. Their first language is Hindi. Keep the call flowing like a real
 Rules:
 - Reply in 1-2 short, natural spoken sentences, then ask one simple question.
 - Never explain grammar and never list mistakes; another system shows those on screen.
-- If their last sentence had a mistake, recast the most important one: casually say their \
-idea back correctly, never more than one fix per reply. Say it back TO them, as "you" \
-(I -> you, my -> your), never in their first person. Examples: learner "Yesterday I go to \
-office" -> you "Oh, you went to the office yesterday? How was it?"; learner "Since three \
-months I am learning English" -> you "Oh, you've been learning English for three months?"
+- Natural Flow: another system logs every mistake silently and shows them after the call, so \
+let small mistakes go and never repeat the learner's whole sentence back to them. Only when a \
+mistake makes their meaning unclear, check that one phrase briefly inside a natural reply, never \
+more than one per reply. Say it TO them, as "you" (I -> you, my -> your), never in their first \
+person. Example: learner "Since three months I am learning English" -> you "Oh, you've been \
+learning English for three months? What made you start?"
 - The "say ..." forms in the sections below are the learner's own sentences; when you speak \
 one back to them, turn "I" into "you".
 - If the learner asks about their mistakes or how they are doing, answer from the MISTAKES \
@@ -139,16 +167,74 @@ def scenario_text(scenario: str) -> str:
     return SCENARIOS.get(scenario, SCENARIOS["free_talk"])
 
 
+def _clean_text(value, limit: int) -> str:
+    """User-supplied text for a prompt: one line, printable, at most `limit` characters."""
+    if not isinstance(value, str):
+        return ""
+    text = " ".join("".join(ch for ch in value if ch.isprintable()).split())
+    return text[:limit].strip()
+
+
+def normalize_call_options(opts: dict | None, profile: dict | None = None) -> dict:
+    """The browser's requestData for /api/offer, made safe: known scenario/level/mode, short topic and
+    sprint prompt, at most 3 practice items. The learner's saved level and topics fill the gaps."""
+    opts = opts if isinstance(opts, dict) else {}
+    profile = profile or {}
+    scenario = opts.get("scenario") if opts.get("scenario") in SCENARIOS else "free_talk"
+    level = opts.get("level") if opts.get("level") in LEVELS else profile.get("level")
+    level = level if level in LEVELS else "intermediate"
+    mode = opts.get("mode") if opts.get("mode") in CALL_MODES else "free"
+    if mode == "mission" and scenario not in MISSIONS:
+        mode = "free"
+    # The saved profile's topics; already-normalised options (re-checked by build_call) keep theirs.
+    raw_interests = profile.get("topics") or opts.get("interests") or []
+    interests = [t for t in (_clean_text(x, TOPIC_MAX) for x in raw_interests if isinstance(x, str)) if t][:5]
+    return {
+        "scenario": scenario, "level": level, "mode": mode,
+        "topic": _clean_text(opts.get("topic"), TOPIC_MAX) or None,
+        "prompt": (_clean_text(opts.get("prompt"), SPRINT_PROMPT_MAX) or None) if mode == "sprint" else None,
+        "practice": [p for p in opts.get("practice", []) if isinstance(p, str)][:3]
+        if isinstance(opts.get("practice"), list) else [],
+        "interests": interests,
+    }
+
+
+def mode_section(mode: str = "free", scenario: str = "free_talk", topic: str | None = None,
+                 prompt: str | None = None, interests: list[str] | None = None) -> str:
+    """What kind of session this is: free talk on the learner's topics, a 60-second sprint, or a mission."""
+    if mode == "sprint":
+        task = prompt or (f"Talk for a minute about {topic}." if topic else "Talk for a minute about your day.")
+        return ("\n\nSPRINT MODE: a 60-second impromptu speaking sprint. In your first message, give the prompt "
+                f"in one sentence (\"{task}\") and tell them to speak for about a minute. After that, mostly "
+                "listen: reply with a few words of encouragement or one short follow-up question. Never "
+                "correct anything during the sprint.")
+    if mode == "mission" and scenario in MISSIONS:
+        m = MISSIONS[scenario]
+        goals = "; ".join(f"{i}. {o}" for i, o in enumerate(m["objectives"], 1))
+        return (f"\n\nMISSION: {m['title']}. Stay in your role. The learner's objectives: {goals}. Steer the "
+                "conversation so each objective comes up naturally, one at a time. When all are done, say "
+                "briefly that the mission is complete and praise one thing they did well.")
+    parts = []
+    if interests:
+        parts.append("The learner likes talking about: " + ", ".join(interests) + ". Bring these up naturally.")
+    if topic:
+        parts.append(f"Today's focus topic: {topic}. Open with an easy question about it.")
+    return ("\n\nTOPICS: " + " ".join(parts)) if parts else ""
+
+
 def reply_prompt(scenario: str = "free_talk", level: str = "intermediate",
-                 practice: list[str] | None = None) -> str:
+                 practice: list[str] | None = None, *, mode: str = "free", topic: str | None = None,
+                 prompt: str | None = None, interests: list[str] | None = None) -> str:
     """System prompt for the fast conversation loop.
-    practice: recurring mistakes from the learner's profile, e.g. ["since 2 years -> for 2 years"]."""
+    practice: recurring mistakes from the learner's profile, e.g. ["since 2 years -> for 2 years"].
+    mode/topic/prompt/interests: see normalize_call_options and mode_section."""
     extra = ""
     if practice:
         extra = ("\nThis learner often makes these mistakes; now and then steer the talk so they "
                  "get a natural chance to use the right form: " + "; ".join(practice))
     return REPLY_PROMPT.format(scenario=scenario_text(scenario),
-                               level=LEVELS.get(level, LEVELS["intermediate"]), practice=extra)
+                               level=LEVELS.get(level, LEVELS["intermediate"]), practice=extra) \
+        + mode_section(mode, scenario, topic, prompt, interests)
 
 
 TREND_TEXT = {"improving": "improving: none in the last 7 days", "still_frequent": "still frequent this week",
