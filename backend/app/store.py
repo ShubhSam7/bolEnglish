@@ -14,7 +14,7 @@ import uuid
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from . import db
+from . import cache, db
 from .patterns import IMPACT_ORDER, group_patterns
 from .scorecard import score_call
 
@@ -25,6 +25,22 @@ MAX_CALL_SECS = 2 * 3600  # a call row without an end time never counts as longe
 LEVELS = ("beginner", "intermediate", "advanced")
 DEFAULT_PROFILE = {"topics": [], "level": "intermediate", "daily_goal_mins": 10, "onboarded_at": None}
 
+# Read caches (backend/app/cache.py). Every write below drops what it changes, so a learner sees new data at once;
+# the TTLs only bound how stale another path could make them.
+PROFILE_TTL = 600
+PROGRESS_TTL = 60
+HISTORY_TTL = 60
+REPORT_TTL = 600
+
+
+def _changed(user_id: str | None = None, call_id: str | None = None) -> None:
+    """Forget cached reads after a write: the learner's progress and history, and/or one call's report."""
+    if user_id:
+        cache.delete_prefix(f"progress:{user_id}:")
+        cache.delete(f"history:{user_id}")
+    if call_id:
+        cache.delete(f"report:{call_id}")
+
 
 # ---------------------------------------------------------------- writes
 def purge_old(user_id: str) -> None:
@@ -32,12 +48,14 @@ def purge_old(user_id: str) -> None:
     with db.connect() as conn:
         conn.execute("delete from calls where user_id = %s and started_at < now() - %s * interval '1 day'",
                      (user_id, RETENTION_DAYS))
+    _changed(user_id)
 
 
 def create_call(user_id: str, scenario: str, level: str, mode: str = "free", topic: str | None = None) -> str:
     with db.connect() as conn:
         row = conn.execute("insert into calls (user_id, scenario, level, mode, topic) values (%s, %s, %s, %s, %s) "
                            "returning id", (user_id, scenario, level, mode, topic)).fetchone()
+    _changed(user_id)
     return str(row["id"])
 
 
@@ -47,6 +65,7 @@ def save_replies(call_id: str, replies: dict[int, str]) -> None:
         for turn_no, text in replies.items():
             conn.execute("update turns set tutor_reply = %s where call_id = %s and turn_no = %s "
                          "and tutor_reply is null", (text, call_id, turn_no))
+    _changed(call_id=call_id)
 
 
 # ---------------------------------------------------------------- profile (onboarding)
@@ -82,10 +101,12 @@ def _profile_out(row: dict | None) -> dict:
 
 
 def get_profile(user_id: str) -> dict:
-    with db.connect() as conn:
-        row = conn.execute("select topics, level, daily_goal_mins, onboarded_at from user_profiles "
-                           "where user_id = %s", (user_id,)).fetchone()
-    return _profile_out(row)
+    def load() -> dict:
+        with db.connect() as conn:
+            row = conn.execute("select topics, level, daily_goal_mins, onboarded_at from user_profiles "
+                               "where user_id = %s", (user_id,)).fetchone()
+        return _profile_out(row)
+    return dict(cache.cached(f"profile:{user_id}", PROFILE_TTL, load))
 
 
 def save_profile(user_id: str, profile: dict) -> dict:
@@ -98,7 +119,9 @@ def save_profile(user_id: str, profile: dict) -> dict:
             "onboarded_at = coalesce(user_profiles.onboarded_at, excluded.onboarded_at), updated_at = now() "
             "returning topics, level, daily_goal_mins, onboarded_at",
             (user_id, json.dumps(profile["topics"]), profile["level"], profile["daily_goal_mins"])).fetchone()
-    return _profile_out(row)
+    saved = _profile_out(row)
+    cache.set(f"profile:{user_id}", saved, PROFILE_TTL)
+    return dict(saved)
 
 
 def save_card(call_id: str, user_id: str, card: dict) -> None:
@@ -117,13 +140,16 @@ def save_card(call_id: str, user_id: str, card: dict) -> None:
                 (call_id, user_id, card["turn"], m["original"], m["corrected"], m.get("type", "other"),
                  m.get("rule", ""), m.get("impact", "medium"), m.get("explanation_hinglish", "")))
         conn.execute("update calls set turns = turns + 1 where id = %s", (call_id,))
+    _changed(user_id, call_id)
 
 
 def finish_call(call_id: str, summary: dict | None, latency: dict | None = None) -> None:
     with db.connect() as conn:
-        conn.execute("update calls set ended_at = coalesce(ended_at, now()), summary = coalesce(%s, summary), "
-                     "latency = coalesce(%s, latency) where id = %s",
-                     (json.dumps(summary) if summary else None, json.dumps(latency) if latency else None, call_id))
+        row = conn.execute("update calls set ended_at = coalesce(ended_at, now()), summary = coalesce(%s, summary), "
+                           "latency = coalesce(%s, latency) where id = %s returning user_id",
+                           (json.dumps(summary) if summary else None, json.dumps(latency) if latency else None,
+                            call_id)).fetchone()
+    _changed(row["user_id"] if row else None, call_id)
 
 
 # ---------------------------------------------------------------- pure summaries
@@ -230,26 +256,31 @@ def recent_calls(calls: list[dict], turns: list[dict], mistakes: list[dict], lim
 
 
 # ---------------------------------------------------------------- reads
-def _load(user_id: str, days: int) -> tuple[list[dict], list[dict], list[dict]]:
-    with db.connect() as conn:
-        calls = conn.execute(
-            "select c.id, c.scenario, c.level, c.mode, c.topic, c.started_at, c.ended_at, c.turns, "
-            "(select count(*) from mistakes m where m.call_id = c.id) as mistakes, "
-            "(select max(t.created_at) from turns t where t.call_id = c.id) as last_turn_at "
-            "from calls c where c.user_id = %s and c.started_at >= now() - %s * interval '1 day' "
-            "order by c.started_at desc", (user_id, days)).fetchall()
-        turns = conn.execute(
-            "select call_id, fluency, created_at from turns where user_id = %s "
-            "and created_at >= now() - %s * interval '1 day'", (user_id, days)).fetchall()
-        mistakes = conn.execute(
-            "select call_id, original, corrected, type, rule, impact, explanation, created_at from mistakes "
-            "where user_id = %s and created_at >= now() - %s * interval '1 day' and type <> 'hindi_word' "
-            "order by created_at desc limit 2000", (user_id, days)).fetchall()
+def _load(user_id: str, days: int, conn=None) -> tuple[list[dict], list[dict], list[dict]]:
+    if conn is None:
+        with db.connect() as own:
+            return _load(user_id, days, own)
+    calls = conn.execute(
+        "select c.id, c.scenario, c.level, c.mode, c.topic, c.started_at, c.ended_at, c.turns, "
+        "(select count(*) from mistakes m where m.call_id = c.id) as mistakes, "
+        "(select max(t.created_at) from turns t where t.call_id = c.id) as last_turn_at "
+        "from calls c where c.user_id = %s and c.started_at >= now() - %s * interval '1 day' "
+        "order by c.started_at desc", (user_id, days)).fetchall()
+    turns = conn.execute(
+        "select call_id, fluency, created_at from turns where user_id = %s "
+        "and created_at >= now() - %s * interval '1 day'", (user_id, days)).fetchall()
+    mistakes = conn.execute(
+        "select call_id, original, corrected, type, rule, impact, explanation, created_at from mistakes "
+        "where user_id = %s and created_at >= now() - %s * interval '1 day' and type <> 'hindi_word' "
+        "order by created_at desc limit 2000", (user_id, days)).fetchall()
     return calls, turns, mistakes
 
 
 def learner_history(user_id: str, days: int = RETENTION_DAYS, now: datetime | None = None) -> dict:
-    """What the tutor needs at call start: totals, recurring mistakes with trends, speaking speed."""
+    """What the tutor needs at call start: totals, recurring mistakes with trends, speaking speed (cached briefly)."""
+    if now is None and days == RETENTION_DAYS:
+        return cache.cached(f"history:{user_id}", HISTORY_TTL,
+                            lambda: learner_history(user_id, days, datetime.now(UTC)))
     now = now or datetime.now(UTC)
     calls, turns, mistakes = _load(user_id, days)
     trends = call_trends(calls, turns)
@@ -266,20 +297,26 @@ def learner_history(user_id: str, days: int = RETENTION_DAYS, now: datetime | No
     }
 
 
-def _load_scoring(call_ids: list[str]) -> list[dict]:
+def _load_scoring(call_ids: list[str], conn) -> list[dict]:
     """Every mistake of these calls, Hindi words included (they count towards vocabulary)."""
     if not call_ids:
         return []
-    with db.connect() as conn:
-        return conn.execute("select call_id, type, impact from mistakes where call_id = any(%s::uuid[])",
-                            (call_ids,)).fetchall()
+    return conn.execute("select call_id, type, impact from mistakes where call_id = any(%s::uuid[])",
+                        (call_ids,)).fetchall()
 
 
 def progress(user_id: str, days: int = RETENTION_DAYS, tz: str | None = None) -> dict:
-    """Everything the hub and the /progress page show."""
+    """Everything the hub and the /progress page show (cached briefly; any write for this learner drops it)."""
+    return cache.cached(f"progress:{user_id}:{zone(tz).key}:{days}", PROGRESS_TTL,
+                        lambda: _progress(user_id, days, tz))
+
+
+def _progress(user_id: str, days: int, tz: str | None) -> dict:
     now = datetime.now(UTC)
-    calls, turns, mistakes = _load(user_id, days)
-    recent_ids = [str(c["id"]) for c in sorted(calls, key=lambda c: c["started_at"], reverse=True)[:RECENT_CALLS]]
+    with db.connect() as conn:                       # one connection for every query of the page
+        calls, turns, mistakes = _load(user_id, days, conn)
+        recent_ids = [str(c["id"]) for c in sorted(calls, key=lambda c: c["started_at"], reverse=True)[:RECENT_CALLS]]
+        scoring = _load_scoring(recent_ids, conn)
     return {
         "days": days,
         "calls": len(calls),
@@ -288,7 +325,7 @@ def progress(user_id: str, days: int = RETENTION_DAYS, tz: str | None = None) ->
         "patterns": summarise_mistakes(mistakes, now),
         "per_call": call_trends(calls, turns),
         **day_stats(calls, zone(tz), now),
-        "recent_calls": recent_calls(calls, turns, _load_scoring(recent_ids)),
+        "recent_calls": recent_calls(calls, turns, scoring),
     }
 
 
@@ -324,11 +361,23 @@ def build_report(call: dict, turns: list[dict], mistakes: list[dict]) -> dict:
 
 
 def call_report(user_id: str, call_id: str) -> dict | None:
-    """The scorecard for one of this learner's calls, or None (unknown id, or someone else's call)."""
+    """The scorecard for one of this learner's calls, or None (unknown id, or someone else's call). A finished
+    call's report is cached (with its owner, so it is only ever served to them) until something changes it."""
     try:
         uuid.UUID(call_id)
     except ValueError:
         return None
+    hit = cache.get(f"report:{call_id}")
+    if hit is not None:
+        owner, report = hit
+        return report if owner == user_id else None
+    report = _call_report(user_id, call_id)
+    if report and report["call"]["ended_at"]:
+        cache.set(f"report:{call_id}", (user_id, report), REPORT_TTL)
+    return report
+
+
+def _call_report(user_id: str, call_id: str) -> dict | None:
     with db.connect() as conn:
         call = conn.execute(
             "select c.id, c.scenario, c.level, c.mode, c.topic, c.started_at, c.ended_at, c.summary, "

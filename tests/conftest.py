@@ -31,3 +31,6 @@ def no_real_llm(monkeypatch):
     # No ElevenLabs calls either: tests that need Scribe set a fake key and patch httpx themselves.
     from backend.app import config
     monkeypatch.setattr(config, "ELEVENLABS_API_KEY", "")
+    # Read caches are process-wide: start every test empty so no result leaks between tests.
+    from backend.app import cache
+    cache.clear()

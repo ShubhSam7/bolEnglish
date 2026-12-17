@@ -280,6 +280,7 @@ def build_call(webrtc_connection, request_data: dict | None = None,
                                 latency_summary(session.latencies))
         if session.replies:   # replies that arrived after their feedback card was saved
             await asyncio.to_thread(store.save_replies, memory.call_id, dict(session.replies))
+        await asyncio.to_thread(store.purge_old, memory.user["id"])   # keep 30 days; off the call's start path
 
     async def on_repeat(m: dict) -> None:
         """The learner made this mistake again: the tutor says the right form once, before its next reply."""
@@ -356,13 +357,15 @@ async def load_memory(user: dict, request_data: dict | None) -> CallMemory | Non
     """Last 30 days for this learner, their onboarding profile, and a new call row. A database problem
     means a call without memory, not a failed call."""
     try:
-        await asyncio.to_thread(store.purge_old, user["id"])
-        profile = await asyncio.to_thread(store.get_profile, user["id"])
+        t0 = time.perf_counter()
+        # Profile and history at the same time (both cached briefly in store); the 30-day purge runs after the call.
+        profile, history = await asyncio.gather(asyncio.to_thread(store.get_profile, user["id"]),
+                                                asyncio.to_thread(store.learner_history, user["id"]))
         opts = tutor.normalize_call_options(request_data, profile)
-        history = await asyncio.to_thread(store.learner_history, user["id"])
         call_id = await asyncio.to_thread(store.create_call, user["id"], opts["scenario"], opts["level"],
                                           opts["mode"], opts["topic"])
-        logger.info(f"memory for {user['id']}: {history['calls']} calls, {len(history['patterns'])} patterns")
+        logger.info(f"memory for {user['id']}: {history['calls']} calls, {len(history['patterns'])} patterns "
+                    f"in {(time.perf_counter() - t0) * 1000:.0f} ms")
         return CallMemory(user=user, call_id=call_id, history=history, profile=profile)
     except Exception:  # noqa: BLE001
         logger.exception("could not load learner memory; continuing without it")

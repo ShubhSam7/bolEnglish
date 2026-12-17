@@ -19,7 +19,7 @@ from pydantic import BaseModel
 
 from backend.call import server as call_server
 
-from . import asr, config, llm, services, store, tutor
+from . import asr, config, db, llm, services, store, tutor
 
 
 @asynccontextmanager
@@ -27,6 +27,7 @@ async def lifespan(app: FastAPI):
     logger.info(f"services: {services.describe()}")     # what this server will use, visible in deploy logs
     yield
     await call_server.shutdown()      # close any open WebRTC calls
+    await asyncio.to_thread(db.close_pool)
 
 
 app = FastAPI(title="BolEnglish", lifespan=lifespan)
@@ -36,6 +37,17 @@ app.include_router(call_server.router)   # /api/offer: real-time voice call (fro
 app.add_middleware(CORSMiddleware,
                    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000", *config.ALLOWED_ORIGINS],
                    allow_methods=["*"], allow_headers=["*"], allow_credentials=True)
+
+@app.middleware("http")
+async def timing(request: Request, call_next):
+    """One log line per API request with its duration, so slow endpoints show up in the deploy logs (R16)."""
+    t0 = time.perf_counter()
+    response = await call_next(request)
+    path = request.url.path
+    if path.startswith("/api/") and path != "/api/health":
+        logger.info(f"{request.method} {path} {response.status_code} {(time.perf_counter() - t0) * 1000:.0f} ms")
+    return response
+
 
 # In-memory conversation store: {session_id: [{"role", "content"}, ...]}.
 # Fine for a prototype; move to Postgres/Redis in Phase 6.
