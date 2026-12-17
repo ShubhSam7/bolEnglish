@@ -69,7 +69,7 @@ const STEPS = [
 /** The signed-out home page: what BolEnglish is, how a session works, and the way in. */
 export function Landing() {
   return (
-    <div className="scroll-quiet h-screen overflow-y-auto">
+    <div className="scroll-quiet h-dvh overflow-y-auto">
       <div className="mx-auto max-w-6xl px-6 sm:px-10">
         <header className="flex items-center justify-between py-7">
           <Wordmark />

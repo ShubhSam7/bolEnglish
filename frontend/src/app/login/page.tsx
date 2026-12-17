@@ -50,7 +50,7 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="scroll-quiet grid h-screen overflow-y-auto md:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+    <div className="scroll-quiet grid h-dvh overflow-y-auto md:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
       <section className="hidden flex-col justify-between border-r border-hairline bg-surface px-12 py-10 md:flex">
         <Wordmark />
         <div className="max-w-md">

@@ -67,7 +67,7 @@ export default function OnboardingPage() {
   const ready = topics.length >= MIN_TOPICS && topics.length <= MAX_TOPICS;
 
   return (
-    <div className="scroll-quiet h-screen overflow-y-auto">
+    <div className="scroll-quiet h-dvh overflow-y-auto">
       <div className="mx-auto flex min-h-full max-w-3xl flex-col px-6 py-8 sm:px-10">
         <div className="flex items-center justify-between">
           <Wordmark />

@@ -43,7 +43,7 @@ function Rail({ locked }: { locked: boolean }) {
   const user = data?.user;
 
   return (
-    <aside className="fixed inset-y-0 left-0 z-30 hidden h-screen w-[228px] flex-col border-r border-hairline bg-surface md:flex">
+    <aside className="fixed inset-y-0 left-0 z-30 hidden h-dvh w-[228px] flex-col border-r border-hairline bg-surface md:flex">
       <div className="px-6 pb-8 pt-7">
         <Wordmark />
         <p className="mt-2 text-xs text-faint">Spoken English studio</p>
@@ -100,7 +100,7 @@ function MobileBar({ locked }: { locked: boolean }) {
 
   return (
     <>
-      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 grid h-16 grid-cols-4 border-t border-hairline bg-surface pb-[env(safe-area-inset-bottom)] md:hidden">
+      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 grid h-[calc(4rem+env(safe-area-inset-bottom))] grid-cols-4 border-t border-hairline bg-surface pb-[env(safe-area-inset-bottom)] md:hidden">
         {NAV.map(({ href, label, icon: Icon }) => {
           const active = isActive(pathname, href);
           const off = locked && !active;
@@ -158,9 +158,9 @@ export function AppShell({ children, locked = false, scroll = true }: {
   children: ReactNode; locked?: boolean; scroll?: boolean;
 }) {
   return (
-    <div className="h-screen">
+    <div className="h-dvh">
       <Rail locked={locked} />
-      <main className={`h-screen pb-16 md:pb-0 md:pl-[228px] ${scroll ? "scroll-quiet overflow-y-auto" : "overflow-hidden"}`}>
+      <main className={`h-dvh pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0 md:pl-[228px] ${scroll ? "scroll-quiet overflow-y-auto" : "overflow-hidden"}`}>
         {children}
       </main>
       <MobileBar locked={locked} />

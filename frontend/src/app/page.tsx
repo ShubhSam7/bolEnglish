@@ -13,7 +13,7 @@ import type { Profile, ProgressResponse } from "@/types/bolenglish";
 
 function Loading() {
   return (
-    <div className="flex h-screen items-center justify-center">
+    <div className="flex h-dvh items-center justify-center">
       <Loader2 size={18} className="animate-spin text-faint" aria-label="Loading" />
     </div>
   );
