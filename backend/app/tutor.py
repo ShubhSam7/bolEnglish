@@ -11,7 +11,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from . import llm
+from . import llm, tutors
 
 SYSTEM_PROMPT = """You are a friendly spoken-English tutor for Indian learners whose \
 first language is Hindi. Learners may speak English, Hinglish (Hindi + English mixed, \
@@ -196,6 +196,7 @@ def normalize_call_options(opts: dict | None, profile: dict | None = None) -> di
         "practice": [p for p in opts.get("practice", []) if isinstance(p, str)][:3]
         if isinstance(opts.get("practice"), list) else [],
         "interests": interests,
+        "tutor": opts.get("tutor") if opts.get("tutor") in tutors.TUTORS else tutors.DEFAULT_TUTOR,
     }
 
 
@@ -224,7 +225,7 @@ def mode_section(mode: str = "free", scenario: str = "free_talk", topic: str | N
 
 def reply_prompt(scenario: str = "free_talk", level: str = "intermediate",
                  practice: list[str] | None = None, *, mode: str = "free", topic: str | None = None,
-                 prompt: str | None = None, interests: list[str] | None = None) -> str:
+                 prompt: str | None = None, interests: list[str] | None = None, tutor: str | None = None) -> str:
     """System prompt for the fast conversation loop.
     practice: recurring mistakes from the learner's profile, e.g. ["since 2 years -> for 2 years"].
     mode/topic/prompt/interests: see normalize_call_options and mode_section."""
@@ -234,7 +235,7 @@ def reply_prompt(scenario: str = "free_talk", level: str = "intermediate",
                  "get a natural chance to use the right form: " + "; ".join(practice))
     return REPLY_PROMPT.format(scenario=scenario_text(scenario),
                                level=LEVELS.get(level, LEVELS["intermediate"]), practice=extra) \
-        + mode_section(mode, scenario, topic, prompt, interests)
+        + (tutors.persona_line(tutor) if tutor else "") + mode_section(mode, scenario, topic, prompt, interests)
 
 
 TREND_TEXT = {"improving": "improving: none in the last 7 days", "still_frequent": "still frequent this week",

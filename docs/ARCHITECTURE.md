@@ -123,7 +123,7 @@ Two loops, so detailed feedback never slows the conversation:
 | | Fast loop (the call) | Slow loop (feedback) |
 |---|---|---|
 | Runs | in the Pipecat pipeline | an `asyncio` task per learner turn |
-| Steps | WebRTC in → Sarvam realtime STT (`verbatim` mode) → end-of-turn → Groq gpt-oss-120b or Gemini Flash-Lite (streamed, `reply_prompt`) → reminder speaker → Sarvam Bulbul TTS → WebRTC out | turn audio → Whisper (`asr.transcribe`: verbatim + word timings + fluency) → `tutor.analyze_turn` → `feedback_card` to the browser |
+| Steps | WebRTC in → ElevenLabs realtime STT (`scribe_v2_realtime`; Sarvam with `CALL_STT=sarvam`) → end-of-turn → Groq gpt-oss-120b or Gemini Flash-Lite (streamed, `reply_prompt`) → reminder speaker → ElevenLabs Flash v2.5 TTS in the chosen tutor's voice (Sarvam with `CALL_TTS=sarvam`) → WebRTC out | turn audio → Whisper (`asr.transcribe`: verbatim + word timings + fluency) → `tutor.analyze_turn` → `feedback_card` to the browser |
 | Target | ~1-1.5 s to the first spoken word | a few seconds |
 
 - **`bot.py`**: builds the pipeline `transport.input → AudioTap → STT → user aggregator → LLM →
@@ -184,9 +184,10 @@ word timings for fluency; `asr.transcribe` (Scribe, Whisper as fallback) gives b
   `<html data-theme>` (Obsidian Titanium default, Midnight Slate, Swiss Cobalt, Matcha & Oat, Warm Paper), saved in
   `localStorage` and applied by an inline `<head>` script before paint. Fonts: Instrument Serif, Plus Jakarta Sans,
   JetBrains Mono. `AppShell`: full-height 228 px left rail (no top bar), bottom tabs on phones; locked during a call.
+- **Tutors** (`backend/app/tutors.py`, `frontend/src/lib/tutors.ts`, `components/TutorAvatar.tsx`): Avani, Alice, Chris, George, each an ElevenLabs voice plus a name and style in the prompt; chosen on `/call` before the call (saved in localStorage) and drawn as an illustrated portrait inside the voice ring, its mouth following the tutor's audio. Feedback is shown only after the call (no in-call notes). Text Mode was removed from the UI (`/api/text` and `/api/talk` remain for the prototype and tests).
 - **Routes:** `/` is public (landing for visitors; `/onboarding` until the profile is saved; then the Practice Hub),
   `/onboarding`, `/call?mode=free|sprint|mission&scenario=&level=&topic=&prompt=`, `/report/[callId]`, `/progress`,
-  `/text`, `/login`. `src/proxy.ts` guards every route except `/` and `/login`.
+  `/login`. `src/proxy.ts` guards every route except `/` and `/login`.
 - **Practice Hub** (`components/PracticeHub.tsx`, content in `lib/practice.ts`): streak + daily goal, Free Talk on the
   learner's topics, 60-second sprint prompts, three micro-lessons from recurring mistakes (starters for new learners),
   three roleplay missions (same keys and objectives as `tutor.MISSIONS`), recent calls.

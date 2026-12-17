@@ -80,3 +80,21 @@ function parseSet(raw: string): ReadonlySet<string> {
   }
   return v;
 }
+
+/** A string saved in localStorage (e.g. the chosen tutor), shared by every component that reads the key. */
+export function useStoredString(key: string, fallback: string): [string, (next: string) => void] {
+  const subscribe = useCallback((onChange: () => void) => {
+    window.addEventListener("storage", onChange);
+    window.addEventListener(LOCAL_EVENT, onChange);
+    return () => {
+      window.removeEventListener("storage", onChange);
+      window.removeEventListener(LOCAL_EVENT, onChange);
+    };
+  }, []);
+  const value = useSyncExternalStore(subscribe, () => localStorage.getItem(key) ?? fallback, () => fallback);
+  const set = useCallback((next: string) => {
+    localStorage.setItem(key, next);
+    window.dispatchEvent(new Event(LOCAL_EVENT));
+  }, [key]);
+  return [value, set];
+}

@@ -106,6 +106,8 @@ export interface CallOptions {
   topic?: string;
   /** Sprint only: the speaking prompt the tutor reads out (max 200 characters). */
   prompt?: string;
+  /** Which tutor (voice and name), see backend/app/tutors.py. */
+  tutor?: string;
   /** Recurring mistakes to practise, e.g. "since 2 years -> for 2 years" (max 3 used). */
   practice?: string[];
 }

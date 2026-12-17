@@ -24,12 +24,22 @@ ASR_LANGUAGE = os.getenv("ASR_LANGUAGE", "en") or None
 # ---- Speech-to-text for feedback (the slow loop and /api/talk), see asr.py ----
 # auto = ElevenLabs Scribe when ELEVENLABS_API_KEY is set, else local Whisper; or force scribe / whisper.
 FEEDBACK_STT = os.getenv("FEEDBACK_STT", "auto").lower()
+# When Scribe fails for a turn, try local Whisper for that turn. Off by default: the deployed image ships no
+# Whisper model (a first fallback would download ~460 MB mid-call), and feedback should stay on ElevenLabs.
+WHISPER_FALLBACK = os.getenv("WHISPER_FALLBACK", "").lower() in ("1", "true", "yes")
 ELEVENLABS_API_KEY = os.getenv("ELEVENLABS_API_KEY", "")
 # scribe_v3: accepted and verbatim ("Since three months…" kept) in R12; scribe_v2 also works.
 ELEVENLABS_STT_MODEL = os.getenv("ELEVENLABS_STT_MODEL", "scribe_v3")
 SCRIBE_TIMEOUT_SECS = float(os.getenv("SCRIBE_TIMEOUT_SECS", "15"))
 
 # ---- Real-time call (backend/call/) ----
+# The call's live speech-to-text and voice: "elevenlabs" or "sarvam"; auto = ElevenLabs when its key is set.
+CALL_STT = os.getenv("CALL_STT", "auto").lower()
+CALL_TTS = os.getenv("CALL_TTS", "auto").lower()
+ELEVENLABS_REALTIME_MODEL = os.getenv("ELEVENLABS_REALTIME_MODEL", "scribe_v2_realtime")
+# Flash v2.5: ElevenLabs' lowest-latency voice model. The voice itself comes from the chosen tutor (tutors.py).
+ELEVENLABS_TTS_MODEL = os.getenv("ELEVENLABS_TTS_MODEL", "eleven_flash_v2_5")
+ELEVENLABS_TTS_SPEED = float(os.getenv("ELEVENLABS_TTS_SPEED", "0.95"))   # a touch slower for learners
 SARVAM_API_KEY = os.getenv("SARVAM_API_KEY", "")
 # Sarvam realtime STT: "verbatim" keeps fillers and learner mistakes; "transcribe" tidies them.
 SARVAM_STT_MODE = os.getenv("SARVAM_STT_MODE", "verbatim")

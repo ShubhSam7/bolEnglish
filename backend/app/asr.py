@@ -78,6 +78,9 @@ def transcribe(audio_path: str) -> dict:
             _log_stt(f"elevenlabs {config.ELEVENLABS_STT_MODEL}", t0, result)
             return result
         except Exception as e:  # noqa: BLE001 - any Scribe failure: 401, 429/quota, timeout, bad JSON
+            if not config.WHISPER_FALLBACK:
+                logger.warning(f"ElevenLabs Scribe failed ({e}); no Whisper fallback (WHISPER_FALLBACK is off)")
+                raise
             if not _scribe_failed_before:
                 logger.warning(f"ElevenLabs Scribe failed ({e}); using Whisper for this turn")
                 _scribe_failed_before = True

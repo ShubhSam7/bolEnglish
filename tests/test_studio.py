@@ -258,3 +258,11 @@ def test_session_keeps_the_tutors_reply_for_each_learner_turn(monkeypatch):
         return s
 
     assert asyncio.run(run()).replies == {1: "Oh, you went to the office? What did you do there?"}
+
+
+def test_tutor_choice_is_checked_and_named_in_the_prompt():
+    from backend.app import tutors
+    assert tutor.normalize_call_options({"tutor": "george"})["tutor"] == "george"
+    assert tutor.normalize_call_options({"tutor": "hacker"})["tutor"] == tutors.DEFAULT_TUTOR
+    assert "your name is George" in tutor.reply_prompt(tutor="george")
+    assert "your name is" not in tutor.reply_prompt()

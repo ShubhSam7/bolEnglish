@@ -72,6 +72,8 @@ export function AcousticOrb({ state, getLevels, learnerSpeaking, learnerPaused, 
       const lv = getLevels();
       mic += (lv.mic - mic) * 0.25;           // smooth so the ring doesn't jitter
       tutor += (lv.tutor - tutor) * 0.3;
+      // The tutor portrait inside the ring opens its mouth with this (CSS variable, no React re-render).
+      canvas.parentElement?.style.setProperty("--talk", state === "speaking" ? Math.min(1, tutor * 2.5).toFixed(3) : "0");
       ctx.clearRect(0, 0, size, size);
 
       // Faint outer guide ring is always there: the "instrument" frame.

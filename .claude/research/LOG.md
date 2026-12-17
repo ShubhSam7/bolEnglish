@@ -390,6 +390,62 @@ model was told to "say" the first-person correction. A recast-as-"you" rule with
 
 ---
 
+## R14 · 2026-12-17 · Walkthrough of the new studio UI on the live deployment
+
+Setup: built-in browser on https://bolenglish-snowy.vercel.app (800 px pane, plus a 375 px phone emulation), signed in
+as the user, existing data: 3 calls, 48 sentences. No live voice call (the user tests calls themselves); one text turn.
+
+- **API latency (the main problem):** `/api/health` 0.3 s, but `/api/profile` 3.5-4.4 s and `/api/progress` 5.9-7.0 s
+  (4 runs). Cause: Railway runs in Amsterdam (`ams`), Neon in Singapore (`ap-southeast-1`), Vercel functions in
+  `iad1`; every request opens fresh psycopg connections (sign-in check + 1-2 for data), each ~1.5 s across that
+  distance. Effects: the hub shows a spinner ~4 s, then "0-day streak, 0 / 10 min" for up to 8 s more before the
+  real numbers (1-day, 5.5 min); /progress sits on "loading" ~7 s; the rail's name/sign-out appears late. Call start
+  (`load_memory`: purge, profile, history, create_call = 4 connections) likely adds ~6 s before the greeting: not
+  measured, check in the Railway logs on the next call.
+- **Numbers that disagree:** the same call is 203 wpm on /progress (`call_trends` averages turns with wpm 0 too) and
+  218 on its scorecard (only turns with timing). 160-218 wpm also looks high for a learner; check the WPM measure.
+- **Feedback attribution:** in call dc416045, turn 9 ("Yeah.") carries 5 mistakes that belong to turn 8, and turn 8 has
+  "Where they want start" while the verbatim says "want to start" (the model used the streaming transcript or the
+  history). The report shows them as "Also: ..." chips under "Yeah." A wrong correction erodes trust.
+- **Layout at 768-1023 px** (small laptops, side-by-side windows): the 3-column lesson/mission grids break words one
+  per line; the Hinglish inspector is hidden (lg only) while a phrase is pre-selected; the inspector sheet covers the
+  left rail and floats 64 px up (spacing meant for the phone tab bar). On /call the session pill and the "N notes
+  logged" badge overlap and hide the timer; mission objectives touch the pill. Phone (375 px) layouts are fine.
+- **Smaller UX issues:** Escape doesn't close the lesson drawer; "Start practicing" opens the sign-in form, not sign-up
+  ("Welcome back" for a new visitor); footer says "Create a free account" (unverified claim); landing preview
+  waveform runs under the "3 notes logged" chip; generic sprint prompts read oddly for custom topics ("Describe your
+  best memory connected to Philosophy."); hub recent calls show "Free talk" twice and no date; text mode shows
+  "llm 3479 ms" to learners; calls made before this deploy have no tutor replies in the transcript (expected).
+- **Works:** theme switch (instant, persists), public landing, auth guard redirects with `next`, onboarding data,
+  lessons from the learner's own mistakes, lesson drawer, scorecard + underlines + Hinglish sheet, text mode (3.5 s),
+  phone layouts with the bottom tab bar.
+
+Decision: none yet; fixes to plan with the user. Biggest lever: put Railway (and Vercel functions) in the same region
+as Neon (Singapore), or move Neon next to them, and reuse DB connections (psycopg pool) instead of one per query.
+
+---
+
+## R15 · 2026-12-17 · Call voice on ElevenLabs both ways; choosable tutors
+
+- Trigger: the user heard broken/choppy tutor audio and suspected Whisper. Railway logs: no voice call since the
+  14:xx deploy; the services line showed live STT = Sarvam realtime, TTS = Sarvam bulbul:v3 (priya), feedback STT =
+  ElevenLabs scribe_v3 with Whisper only as a fallback. So Whisper was not in the voice path; the choppiness is the
+  TTS or the network (India -> Railway Amsterdam -> back over TURN/TCP, R14). Not measured further.
+- Decision (user): ElevenLabs for the call in both directions. Pipecat 1.18 ships `ElevenLabsRealtimeSTTService`
+  (scribe_v2_realtime, websocket, `CommitStrategy.MANUAL` = our VAD + smart-turn still decide the turn, like Sarvam's
+  `endpointing="manual"`) and `ElevenLabsTTSService` (eleven_flash_v2_5, voice per tutor, speed 0.95); both need
+  only websockets/aiohttp, already in Pipecat's base install. `CALL_STT` / `CALL_TTS` = auto | elevenlabs | sarvam.
+- Feedback STT stays Scribe v3, now without the Whisper fallback by default (`WHISPER_FALLBACK`): the deployed image
+  has no Whisper model, so a fallback would download ~460 MB mid-call.
+- Tutors: GET /v2/voices with the account key (200) lists 22 voices; picked Avani (WTnybLRChAQj0OBHYZg4, Indian,
+  conversational, default), Alice (British educator), Chris (American conversational), George (British, warm).
+  Each call sends `tutor`; the prompt gets the tutor's name and style. Portraits are illustrations (SVG), mouth
+  driven by the tutor's audio level.
+- Also removed (user): the in-call "N notes logged" badge/drawer (feedback only after the call) and Text Mode (UI).
+- Not verified live yet: first-word latency and audio quality on ElevenLabs; compare with R13 (p50 1,372 ms on Sarvam).
+
+---
+
 ## Open questions to settle with data
 
 - End-of-turn: real-voice tests at `TURN_STOP_SECS` 3.0 vs 2.0 vs 1.5 → median wait and cut-off count.

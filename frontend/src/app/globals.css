@@ -160,3 +160,24 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .animate-card-in, .animate-drawer-in { animation: none; }
 }
+
+/* Tutor portrait (components/TutorAvatar.tsx): the mouth follows --talk (0..1, set by the call visualiser),
+   the eyes blink every few seconds. */
+.tutor-mouth {
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scaleY(calc(0.35 + var(--talk, 0) * 2.2));
+}
+.tutor-eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: blink 5.5s infinite;
+}
+@keyframes blink {
+  0%, 95%, 100% { transform: scaleY(1); }
+  97% { transform: scaleY(0.1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tutor-eyes { animation: none; }
+  .tutor-mouth { transform: none; }
+}

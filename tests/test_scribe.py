@@ -83,12 +83,23 @@ def test_scribe_request_is_verbatim_with_word_timings(monkeypatch, wav):
     lambda url, **kw: httpx.Response(429, json={"detail": "quota_exceeded"}, request=httpx.Request("POST", url)),
     lambda url, **kw: (_ for _ in ()).throw(httpx.ReadTimeout("timed out")),
 ])
-def test_any_scribe_failure_falls_back_to_whisper_for_that_turn(monkeypatch, wav, failure):
+def test_any_scribe_failure_falls_back_to_whisper_when_enabled(monkeypatch, wav, failure):
     monkeypatch.setattr(config, "ELEVENLABS_API_KEY", "k")
     monkeypatch.setattr(config, "FEEDBACK_STT", "auto")
+    monkeypatch.setattr(config, "WHISPER_FALLBACK", True)
     monkeypatch.setattr(httpx, "post", failure)
     monkeypatch.setattr(asr, "transcribe_whisper", lambda p: {"text": "from whisper", "fluency": {}})
     assert asr.transcribe(wav)["text"] == "from whisper"
+
+
+def test_scribe_failure_without_fallback_raises_and_never_loads_whisper(monkeypatch, wav):
+    monkeypatch.setattr(config, "ELEVENLABS_API_KEY", "k")
+    monkeypatch.setattr(config, "FEEDBACK_STT", "auto")
+    monkeypatch.setattr(config, "WHISPER_FALLBACK", False)
+    monkeypatch.setattr(httpx, "post", lambda url, **kw: httpx.Response(429, request=httpx.Request("POST", url)))
+    monkeypatch.setattr(asr, "transcribe_whisper", lambda p: pytest.fail("Whisper must not run"))
+    with pytest.raises(httpx.HTTPStatusError):
+        asr.transcribe(wav)
 
 
 def test_feedback_stt_whisper_never_calls_scribe(monkeypatch, wav):

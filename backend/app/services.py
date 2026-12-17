@@ -31,8 +31,36 @@ def reply_model(provider: str) -> str:
 
 def feedback_stt() -> str:
     if asr.engine() == "scribe":
-        return f"ElevenLabs {config.ELEVENLABS_STT_MODEL} (Whisper {config.WHISPER_MODEL} if it fails)"
+        backup = f" (Whisper {config.WHISPER_MODEL} if it fails)" if config.WHISPER_FALLBACK else " (no fallback)"
+        return f"ElevenLabs {config.ELEVENLABS_STT_MODEL}{backup}"
     return f"Whisper {config.WHISPER_MODEL} (local)"
+
+
+def _call_provider(setting: str) -> str:
+    """"elevenlabs" or "sarvam" for the call's live STT or TTS (auto = ElevenLabs when its key is set)."""
+    if setting in ("elevenlabs", "sarvam"):
+        return setting
+    return "elevenlabs" if config.ELEVENLABS_API_KEY else "sarvam"
+
+
+def call_stt() -> str:
+    return _call_provider(config.CALL_STT)
+
+
+def call_tts() -> str:
+    return _call_provider(config.CALL_TTS)
+
+
+def live_stt_text() -> str:
+    if call_stt() == "elevenlabs":
+        return f"ElevenLabs {config.ELEVENLABS_REALTIME_MODEL}"
+    return f"Sarvam realtime ({config.SARVAM_STT_MODE})"
+
+
+def tts_text() -> str:
+    if call_tts() == "elevenlabs":
+        return f"ElevenLabs {config.ELEVENLABS_TTS_MODEL} (tutor's voice)"
+    return f"Sarvam {config.SARVAM_TTS_MODEL} ({config.SARVAM_TTS_VOICE})"
 
 
 def feedback_llm() -> str:
@@ -47,6 +75,5 @@ def feedback_llm() -> str:
 
 def describe() -> str:
     chain = " -> backup ".join(f"{p} {reply_model(p)}" for p in reply_providers()) or "none configured"
-    return (f"live STT=Sarvam realtime ({config.SARVAM_STT_MODE}) | reply LLM={chain} | "
-            f"TTS=Sarvam {config.SARVAM_TTS_MODEL} ({config.SARVAM_TTS_VOICE}) | "
+    return (f"live STT={live_stt_text()} | reply LLM={chain} | TTS={tts_text()} | "
             f"feedback STT={feedback_stt()} | feedback LLM={feedback_llm()}")

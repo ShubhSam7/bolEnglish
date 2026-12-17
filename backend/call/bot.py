@@ -43,7 +43,7 @@ from pipecat.turns.user_turn_strategies import UserTurnStrategies, default_user_
 from pipecat.utils.errors import ErrorCategory
 from pipecat.workers.runner import WorkerRunner
 
-from backend.app import config, llm, services, store, tutor
+from backend.app import config, llm, services, store, tutor, tutors
 
 from .latency import latency_record, latency_summary
 from .reminder import ReminderQueue, drillable, make_reminder_speaker
@@ -95,9 +95,43 @@ reply_providers = services.reply_providers      # failover order; also what the 
 def require_keys() -> None:
     llm_key = (("GROQ_API_KEY", config.GROQ_API_KEY) if config.CALL_LLM_PROVIDER == "groq"
                else ("GEMINI_API_KEY", _gemini_key()))
-    missing = [k for k, v in (("SARVAM_API_KEY", config.SARVAM_API_KEY), llm_key) if not v]
+    voice_keys = {"elevenlabs": ("ELEVENLABS_API_KEY", config.ELEVENLABS_API_KEY),
+                  "sarvam": ("SARVAM_API_KEY", config.SARVAM_API_KEY)}
+    needed = {voice_keys[services.call_stt()], voice_keys[services.call_tts()], llm_key}
+    missing = sorted(k for k, v in needed if not v)
     if missing:
         raise RuntimeError(f"Voice call needs {' and '.join(missing)} in .env")
+
+
+def make_stt():
+    """Live speech-to-text. Both providers leave turn-taking to our VAD + smart-turn (manual commit)."""
+    if services.call_stt() == "elevenlabs":
+        from pipecat.services.elevenlabs.stt import CommitStrategy, ElevenLabsRealtimeSTTService
+        return ElevenLabsRealtimeSTTService(
+            api_key=config.ELEVENLABS_API_KEY, commit_strategy=CommitStrategy.MANUAL,
+            settings=ElevenLabsRealtimeSTTService.Settings(
+                model=config.ELEVENLABS_REALTIME_MODEL, language=Language.EN, no_verbatim=False))
+    return SarvamRealtimeSTTService(
+        api_key=config.SARVAM_API_KEY,
+        endpointing="manual",   # our VAD + smart-turn decide when the learner is done
+        settings=SarvamRealtimeSTTService.Settings(language=Language.EN_IN, mode=config.SARVAM_STT_MODE),
+    )
+
+
+def make_tts(tutor_id: str | None):
+    """The tutor's voice: the chosen tutor's ElevenLabs voice, or the configured Sarvam voice."""
+    if services.call_tts() == "elevenlabs":
+        from pipecat.services.elevenlabs.tts import ElevenLabsTTSService
+        return ElevenLabsTTSService(
+            api_key=config.ELEVENLABS_API_KEY,
+            settings=ElevenLabsTTSService.Settings(model=config.ELEVENLABS_TTS_MODEL,
+                                                   voice=tutors.get(tutor_id)["voice_id"],
+                                                   language=Language.EN, speed=config.ELEVENLABS_TTS_SPEED))
+    return SarvamTTSService(
+        api_key=config.SARVAM_API_KEY,
+        settings=SarvamTTSService.Settings(model=config.SARVAM_TTS_MODEL, voice=config.SARVAM_TTS_VOICE,
+                                           language=Language.EN_IN, pace=config.SARVAM_TTS_PACE),
+    )
 
 
 def _groq_llm(system: str):
@@ -156,13 +190,9 @@ def build_call(webrtc_connection, request_data: dict | None = None,
         webrtc_connection=webrtc_connection,
         params=TransportParams(audio_in_enabled=True, audio_out_enabled=True),
     )
-    stt = SarvamRealtimeSTTService(
-        api_key=config.SARVAM_API_KEY,
-        endpointing="manual",   # our VAD + smart-turn decide when the learner is done
-        settings=SarvamRealtimeSTTService.Settings(language=Language.EN_IN, mode=config.SARVAM_STT_MODE),
-    )
+    stt = make_stt()
     base_prompt = tutor.reply_prompt(scenario, level, practice, mode=mode, topic=opts["topic"],
-                                     prompt=opts["prompt"], interests=opts["interests"])
+                                     prompt=opts["prompt"], interests=opts["interests"], tutor=opts["tutor"])
     if memory:
         first_name = (memory.user.get("name") or "").split(" ")[0]
         if first_name:
@@ -170,11 +200,7 @@ def build_call(webrtc_connection, request_data: dict | None = None,
         base_prompt += tutor.history_section(memory.history)
     llms = make_reply_llms(base_prompt)
     llm_stage = llms[0] if len(llms) == 1 else LLMSwitcher(llms=llms, strategy_type=FailoverOn429)
-    tts = SarvamTTSService(
-        api_key=config.SARVAM_API_KEY,
-        settings=SarvamTTSService.Settings(model=config.SARVAM_TTS_MODEL, voice=config.SARVAM_TTS_VOICE,
-                                           language=Language.EN_IN, pace=config.SARVAM_TTS_PACE),
-    )
+    tts = make_tts(opts["tutor"])
 
     context = LLMContext()
     aggregators = LLMContextAggregatorPair(
@@ -307,7 +333,7 @@ def build_call(webrtc_connection, request_data: dict | None = None,
 
     @transport.event_handler("on_client_connected")
     async def _connected(transport, client):
-        logger.info(f"call {session.session_id} connected ({scenario}, {level})")
+        logger.info(f"call {session.session_id} connected ({scenario}, {level}, {mode}, tutor {opts['tutor']})")
         logger.info(f"services: {services.describe()}")
         await send({"type": "call_started", "session_id": session.session_id,
                     "call_id": memory.call_id if memory else None})

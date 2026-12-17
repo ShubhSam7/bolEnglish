@@ -1,6 +1,6 @@
 "use client";
 
-import { AudioLines, ChartLine, CircleUser, House, Keyboard, LogOut, X } from "lucide-react";
+import { AudioLines, ChartLine, CircleUser, House, LogOut, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
@@ -12,7 +12,6 @@ const NAV = [
   { href: "/", label: "Practice", icon: House },
   { href: "/call", label: "Live Call", icon: AudioLines },
   { href: "/progress", label: "Progress", icon: ChartLine },
-  { href: "/text", label: "Text Mode", icon: Keyboard },
 ] as const;
 
 function isActive(pathname: string, href: string) {
@@ -101,7 +100,7 @@ function MobileBar({ locked }: { locked: boolean }) {
 
   return (
     <>
-      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 grid h-16 grid-cols-5 border-t border-hairline bg-surface pb-[env(safe-area-inset-bottom)] md:hidden">
+      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 grid h-16 grid-cols-4 border-t border-hairline bg-surface pb-[env(safe-area-inset-bottom)] md:hidden">
         {NAV.map(({ href, label, icon: Icon }) => {
           const active = isActive(pathname, href);
           const off = locked && !active;

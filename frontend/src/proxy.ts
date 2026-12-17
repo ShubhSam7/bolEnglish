@@ -14,4 +14,4 @@ export function proxy(request: NextRequest) {
   return NextResponse.redirect(login);
 }
 
-export const config = { matcher: ["/call", "/onboarding", "/progress", "/report/:path*", "/text"] };
+export const config = { matcher: ["/call", "/onboarding", "/progress", "/report/:path*"] };
