@@ -3,7 +3,7 @@
 import { ArrowRight, Pointer, PointerOff, Target } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { AcousticOrb } from "@/components/AcousticOrb";
 import { AppShell } from "@/components/AppShell";
@@ -194,22 +194,16 @@ export function CallStudio() {
     reset();
   }, [summaryCallId, router, reset, userId]);
 
-  // The water breathes with whoever is talking (RMS levels are small: scale them up, cap at 1).
-  const { getLevels } = call;
-  const audioLevel = useCallback(() => {
-    const l = getLevels();
-    return Math.min(1, Math.max(l.mic, l.tutor) * 3.5);
-  }, [getLevels]);
-
   const subject = mission?.title ?? (topic || (opts.mode === "free" ? "Any topic" : "Your day"));
   const scorecardId = !call.inCall && !summaryCallId && call.callId && call.cards.length > 0 ? call.callId : null;
   const unsaved = call.summary && !call.summary.call_id;
 
   return (
     <AppShell locked={call.inCall} scroll={false}>
-      {/* The canvas sits directly in this box so taps anywhere on the stage still make ripples. */}
+      {/* The canvas sits directly in this box so taps anywhere on the stage still make ripples.
+          Only touch moves the water; speech shows in the voice ring, never in the background. */}
       <div className="relative h-full">
-      <CausticsCanvas theme={theme} interactive={touch} audioLevel={audioLevel} className="absolute inset-0" />
+      <CausticsCanvas theme={theme} interactive={touch} className="absolute inset-0" />
       <div className="relative flex h-full flex-col items-center overflow-y-auto px-5">
         <div className="flex w-full items-center justify-between gap-3 pt-4">
           <div className="min-w-0">
